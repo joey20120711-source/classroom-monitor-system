@@ -467,21 +467,41 @@ class CameraWorker(threading.Thread):
         from detector import BehaviorEngine
         cap = None
         engine = None
+        is_file = isinstance(self.source, str) and os.path.exists(self.source)
         try:
-            cap = self._open_cap()
+            if is_file:
+                cap = _open_video_any(self.source)
+            else:
+                cap = self._open_cap()
             if not cap.isOpened():
                 self.out_q.put(("error", self.cam_label,
                                 tr(self.cfg, "err_cam_open", self.source)))
                 return
             cap.set(cv2.CAP_PROP_FRAME_WIDTH, 1280)
             cap.set(cv2.CAP_PROP_FRAME_HEIGHT, 720)
-            self.out_q.put(("status", self.cam_label, tr(self.cfg, "log_engine_loading")))
+            total_frames = 0
+            video_fps = 0.0
+            if is_file:
+                total_frames = int(cap.get(cv2.CAP_PROP_FRAME_COUNT) or 0)
+                video_fps = float(cap.get(cv2.CAP_PROP_FPS) or 25.0)
+                self.out_q.put(("status", self.cam_label,
+                                tr(self.cfg, "log_video_start", self.source)))
+            else:
+                self.out_q.put(("status", self.cam_label,
+                                tr(self.cfg, "log_engine_loading")))
             engine = BehaviorEngine(self.cfg)
+            skip = max(1, int(self.cfg.get("video_frame_skip", 1)))
             last = 0.0
+            last_progress = 0.0
             fails = 0
+            idx = 0
             while not self.stop_ev.is_set():
                 ok, frame = cap.read()
                 if not ok:
+                    if is_file:
+                        # 视频播放完毕 → 通知界面，自动生成报告
+                        self.out_q.put(("video_done", self.cam_label, self.cam_index))
+                        break
                     fails += 1
                     if fails > 3:
                         # 视频流中断（网络摄像头常见），自动重连
@@ -506,15 +526,29 @@ class CameraWorker(threading.Thread):
                         continue
                     continue
                 fails = 0
-                now = time.time()
-                if now - last < 1.0 / 30.0:
-                    continue
-                last = now
+                idx += 1
+                if is_file:
+                    # 录像离线分析：不限制帧率，按帧间隔跳帧，尽快分析完
+                    if (idx - 1) % skip != 0:
+                        continue
+                    if time.time() - last_progress >= 5:
+                        last_progress = time.time()
+                        pct = int(idx * 100 / total_frames) if total_frames else 0
+                        self.out_q.put(("status", self.cam_label,
+                                        tr(self.cfg, "log_video_progress", idx, pct)))
+                else:
+                    now = time.time()
+                    if now - last < 1.0 / 30.0:
+                        continue
+                    last = now
                 res = engine.process(frame)
                 res["cam_index"] = self.cam_index
                 res["cam_label"] = self.cam_label
                 for ev in res["events"]:
                     ev["cam_label"] = self.cam_label
+                    if is_file:
+                        sec = int(idx / max(video_fps, 1.0))
+                        ev["video_time"] = "%02d:%02d" % (sec // 60, sec % 60)
                 if self.cfg.get("mode") == "rollcall":
                     self._rollcall(frame, res)
                 pil = draw_frame(frame, res, self.cfg)
@@ -721,6 +755,15 @@ class SettingsDialog:
                     width=8, command=self._on_bs).pack(side="left", padx=6)
         ttk.Label(tab, foreground="#888888", wraplength=600, justify="left",
                   text=tr(self.cfg, "set_bs_tip")).pack(anchor="w", padx=8)
+        # 录像分析帧间隔
+        row2d = ttk.Frame(tab)
+        row2d.pack(fill="x", padx=8, pady=8)
+        ttk.Label(row2d, text=tr(self.cfg, "set_vskip"), width=14).pack(side="left")
+        self.vs_var = tk.IntVar(value=int(self.cfg.get("video_frame_skip", 1)))
+        ttk.Spinbox(row2d, from_=1, to=10, increment=1, textvariable=self.vs_var,
+                    width=8, command=self._on_vs).pack(side="left", padx=6)
+        ttk.Label(tab, foreground="#888888", wraplength=600, justify="left",
+                  text=tr(self.cfg, "set_vskip_tip")).pack(anchor="w", padx=8)
         # 截图文件夹
         row3 = ttk.Frame(tab)
         row3.pack(fill="x", padx=8, pady=10)
@@ -769,6 +812,13 @@ class SettingsDialog:
         except Exception:
             pass
 
+    def _on_vs(self):
+        try:
+            self.cfg["video_frame_skip"] = int(self.vs_var.get())
+            save_config(self.cfg)
+        except Exception:
+            pass
+
     def _browse_log(self):
         path = filedialog.askdirectory(title=tr(self.cfg, "set_log"))
         if path:
@@ -791,6 +841,7 @@ class SettingsDialog:
         self.cfg["detect_width"] = 1280
         self.cfg["max_faces"] = 20
         self.cfg["batch_size"] = 12
+        self.cfg["video_frame_skip"] = 1
         self.cfg["log_dir"] = "logs"
         save_config(self.cfg)
         for key, var in self.vars.items():
@@ -801,6 +852,7 @@ class SettingsDialog:
         self.dw_var.set(1280)
         self.mf_var.set(20)
         self.bs_var.set(12)
+        self.vs_var.set(1)
         self.log_var.set("logs")
         if self.on_change:
             self.on_change()
@@ -905,6 +957,9 @@ class App:
         self.cam_var = tk.StringVar(value=self._cam_text())
         ttk.Combobox(right, textvariable=self.cam_var, width=30,
                      values=("0", "1", "0, 1", "0, rtsp://")).pack(fill="x")
+        b = tk.Button(right, text=self._T("btn_pick_video"), command=self._pick_video)
+        b.pack(anchor="w", pady=(2, 0))
+        self._reg(b, "btn_pick_video")
         hint = ttk.Label(right, text=self._T("hint_camera"),
                          foreground="#888888", wraplength=310, justify="left")
         hint.pack(anchor="w", pady=(2, 8))
@@ -1079,6 +1134,7 @@ class App:
         self._pending_snaps = []
         self._frames = {}
         self._res = {}
+        self._pending_video = 0
         if self.active_mode == "rollcall":
             self.att.clear_present()
             self._refresh_roster()
@@ -1090,7 +1146,11 @@ class App:
         self._open_csv()
         self.stop_ev.clear()
         for i, src in enumerate(cams):
-            cam_label = self._T("cam_label", i + 1)
+            if isinstance(src, str) and os.path.exists(src):
+                cam_label = os.path.basename(src)[:20]
+                self._pending_video += 1
+            else:
+                cam_label = self._T("cam_label", i + 1)
             w = CameraWorker(src, self.cfg, self.q, self.stop_ev, self.att,
                              cam_index=i, cam_label=cam_label)
             self.workers.append(w)
@@ -1201,6 +1261,14 @@ class App:
                     self._pending_snaps = attach_snap_to_row(
                         cam_index, label, fid, path, self._open_rows,
                         self._pending_snaps)
+                elif kind == "video_done":
+                    _, cam_label, _cam_index = item
+                    if self._pending_video > 0:
+                        self._pending_video -= 1
+                    self._log("[%s] %s" % (cam_label, self._T("log_video_done")), "info")
+                    if self._pending_video <= 0:
+                        # 所有录像分析完成 → 自动停止并生成报告
+                        self.root.after(300, lambda: self.stop())
                 elif kind == "status":
                     _, cam_label, msg = item
                     prefix = "[%s] " % cam_label if cam_label else ""
@@ -1230,7 +1298,8 @@ class App:
 
     def _handle_events(self, events):
         for ev in events:
-            t = datetime.datetime.fromtimestamp(ev["ts"]).strftime("%H:%M:%S")
+            vt = ev.get("video_time")
+            t = vt if vt else datetime.datetime.fromtimestamp(ev["ts"]).strftime("%H:%M:%S")
             cam_label = ev.get("cam_label") or ""
             prefix = "[%s] " % cam_label if cam_label else ""
             key = "%s|%s|%s" % (ev.get("cam_index", 0), ev.get("key"),
@@ -1334,6 +1403,15 @@ class App:
             self._log(self._T("log_push_site"), "info")
         except Exception:
             messagebox.showinfo(self._T("app_title"), "https://sct.ftqq.com/")
+
+    def _pick_video(self):
+        path = filedialog.askopenfilename(
+            title=self._T("btn_pick_video"),
+            filetypes=[("Video", "*.mp4 *.avi *.mov *.mkv *.wmv *.flv"),
+                       ("All files", "*.*")])
+        if path:
+            self.cam_var.set(path)
+            self._log(self._T("log_video_start", path), "info")
 
     def _open_manual(self):
         path = os.path.join(BASE_DIR, "使用说明.md")
