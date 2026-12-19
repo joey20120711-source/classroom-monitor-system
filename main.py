@@ -32,7 +32,7 @@ from tkinter import ttk, messagebox, filedialog
 from attendance import Attendance
 from i18n import tr, LANGUAGES
 
-APP_VERSION = "4.0.1"
+APP_VERSION = "4.1.0"
 
 if getattr(sys, "frozen", False):
     # 打包成 exe 时，配置和日志放在 exe 旁边
@@ -198,30 +198,78 @@ def compose_grid(frames, cfg):
     return canvas
 
 
-# ---------------------------------------------------------------- 界面主题（深色仪表盘）
-THEME = {
-    "bg": "#0e1320",        # 窗口背景
-    "panel": "#161d2c",     # 侧栏面板
-    "card": "#1d2740",      # 卡片
-    "field": "#243049",     # 输入框
-    "text": "#dde6f5",      # 主文字
-    "muted": "#8a97ad",     # 次要文字
-    "accent": "#4f8ef7",    # 强调蓝
-    "green": "#2ecc71",     # 正常绿
-    "red": "#ef5350",       # 报警红
-    "amber": "#f6c344",     # 提示黄
-    "border": "#2b3850",
+# ---------------------------------------------------------------- 界面主题（多套配色，设置里可切换）
+THEMES = {
+    "dark": {
+        "bg": "#0e1320", "panel": "#161d2c", "card": "#1d2740", "field": "#243049",
+        "text": "#dde6f5", "muted": "#8a97ad", "accent": "#4f8ef7",
+        "green": "#2ecc71", "red": "#ef5350", "amber": "#f6c344", "border": "#2b3850",
+        "video_bg": "#070b13", "video_fg": "#6fa8ff",
+        "console_bg": "#0a0f18", "console_text": "#c9d4e3",
+        "list_bg": "#121a2a", "list_text": "#dde6f5",
+        "log_ok": "#56d364", "log_warn": "#ff7b72", "log_info": "#8b949e",
+        "ghost": "#22304a", "ghost_active": "#2b3d5e", "link": "#6fa8ff",
+    },
+    "ocean": {
+        "bg": "#0b1622", "panel": "#10202f", "card": "#15304a", "field": "#1d3f60",
+        "text": "#dcecf5", "muted": "#7fa3c0", "accent": "#2fb0e8",
+        "green": "#2ecc71", "red": "#ef5350", "amber": "#f6c344", "border": "#24506e",
+        "video_bg": "#060e17", "video_fg": "#63c7f2",
+        "console_bg": "#081420", "console_text": "#bfe0f5",
+        "list_bg": "#0f2334", "list_text": "#dcecf5",
+        "log_ok": "#56d364", "log_warn": "#ff8a80", "log_info": "#7fa3c0",
+        "ghost": "#1b3550", "ghost_active": "#24506e", "link": "#63c7f2",
+    },
+    "light": {
+        "bg": "#eef1f6", "panel": "#ffffff", "card": "#ffffff", "field": "#ffffff",
+        "text": "#1b2433", "muted": "#6a7486", "accent": "#2f6fe4",
+        "green": "#1a9e4b", "red": "#d93a3a", "amber": "#a06b00", "border": "#d4dbe6",
+        "video_bg": "#111827", "video_fg": "#7fb3ff",
+        "console_bg": "#ffffff", "console_text": "#2c3a4d",
+        "list_bg": "#ffffff", "list_text": "#1b2433",
+        "log_ok": "#1a7f37", "log_warn": "#c62828", "log_info": "#6a7486",
+        "ghost": "#e3e8f0", "ghost_active": "#d3dae6", "link": "#1f5fd6",
+    },
+    "violet": {
+        "bg": "#17121f", "panel": "#1e1729", "card": "#2a1f3d", "field": "#382a52",
+        "text": "#eee6fa", "muted": "#a08cc0", "accent": "#a678f0",
+        "green": "#2ecc71", "red": "#ef5350", "amber": "#f6c344", "border": "#463368",
+        "video_bg": "#0d0914", "video_fg": "#c0a8ff",
+        "console_bg": "#120d1c", "console_text": "#e4d8ff",
+        "list_bg": "#221834", "list_text": "#eee6fa",
+        "log_ok": "#56d364", "log_warn": "#ff8a80", "log_info": "#a08cc0",
+        "ghost": "#35264e", "ghost_active": "#463368", "link": "#c0a8ff",
+    },
+    "forest": {
+        "bg": "#101a14", "panel": "#16241b", "card": "#1d3026", "field": "#27402f",
+        "text": "#e2f0e6", "muted": "#8fb59c", "accent": "#43b581",
+        "green": "#2ecc71", "red": "#ef5350", "amber": "#f6c344", "border": "#2f4a38",
+        "video_bg": "#080f0b", "video_fg": "#7fd6a5",
+        "console_bg": "#0b1410", "console_text": "#cfe8d8",
+        "list_bg": "#142019", "list_text": "#e2f0e6",
+        "log_ok": "#56d364", "log_warn": "#ff8a80", "log_info": "#8fb59c",
+        "ghost": "#21382a", "ghost_active": "#2f4a38", "link": "#7fd6a5",
+    },
 }
+THEME = THEMES["dark"]
+CURRENT_THEME = {"name": "dark", "palette": THEMES["dark"]}
 
 
-def apply_theme(root):
-    """应用深色仪表盘主题（ttk 全局样式）。"""
+def set_current_theme(name):
+    palette = THEMES.get(name, THEMES["dark"])
+    CURRENT_THEME["name"] = name
+    CURRENT_THEME["palette"] = palette
+    return palette
+
+
+def apply_theme(root, palette=None):
+    """应用配色主题（ttk 全局样式）。"""
+    c = palette or CURRENT_THEME["palette"]
     style = ttk.Style(root)
     try:
         style.theme_use("clam")
     except Exception:
         pass
-    c = THEME
     style.configure(".", background=c["bg"], foreground=c["text"],
                     font=("Microsoft YaHei UI", 9))
     style.configure("TFrame", background=c["bg"])
@@ -245,14 +293,14 @@ def apply_theme(root):
                     borderwidth=1, relief="solid")
     style.configure("Card.TLabelframe.Label", background=c["card"], foreground=c["accent"],
                     font=("Microsoft YaHei UI", 10, "bold"))
-    style.configure("TButton", background=c["card"], foreground=c["text"],
+    style.configure("TButton", background=c["ghost"], foreground=c["text"],
                     bordercolor=c["border"], padding=(10, 6), relief="flat")
     style.map("TButton",
-              background=[("active", c["field"]), ("disabled", c["card"])],
+              background=[("active", c["ghost_active"]), ("disabled", c["card"])],
               foreground=[("disabled", c["muted"])])
     style.configure("Accent.TButton", background=c["accent"], foreground="#ffffff",
                     padding=(10, 6), relief="flat")
-    style.map("Accent.TButton", background=[("active", "#669ffb")])
+    style.map("Accent.TButton", background=[("active", c["accent"])])
     style.configure("TCheckbutton", background=c["bg"], foreground=c["text"])
     style.map("TCheckbutton",
               background=[("active", c["bg"])],
@@ -298,21 +346,20 @@ def apply_theme(root):
     return style
 
 
-BUTTON_COLORS = {
-    "primary": {"bg": "#1f9d55", "fg": "#ffffff", "abg": "#27b463"},
-    "danger": {"bg": "#c0392b", "fg": "#ffffff", "abg": "#e74c3c"},
-    "accent": {"bg": "#3d7bd9", "fg": "#ffffff", "abg": "#4f8ef7"},
-    "ghost": {"bg": "#22304a", "fg": "#dde6f5", "abg": "#2b3d5e"},
-    "link": {"bg": "#161d2c", "fg": "#6fa8ff", "abg": "#1d2740"},
-}
-
-
 def make_button(parent, text, command, kind="ghost", **kw):
-    """统一风格的扁平按钮（带悬停色）。"""
-    colors = BUTTON_COLORS.get(kind, BUTTON_COLORS["ghost"])
+    """统一风格的扁平按钮（配色随当前主题，带悬停色）。"""
+    c = CURRENT_THEME["palette"]
+    colors = {
+        "primary": (c["green"], "#ffffff", c["green"]),
+        "danger": (c["red"], "#ffffff", c["red"]),
+        "accent": (c["accent"], "#ffffff", c["accent"]),
+        "ghost": (c["ghost"], c["text"], c["ghost_active"]),
+        "link": (c["panel"], c["link"], c["card"]),
+    }
+    bg, fg, abg = colors.get(kind, colors["ghost"])
     b = tk.Button(parent, text=text, command=command,
-                  bg=colors["bg"], fg=colors["fg"],
-                  activebackground=colors["abg"], activeforeground=colors["fg"],
+                  bg=bg, fg=fg,
+                  activebackground=abg, activeforeground=fg,
                   relief="flat", bd=0, cursor="hand2",
                   font=("Microsoft YaHei UI", 9, "bold"),
                   padx=10, pady=6, **kw)
@@ -767,8 +814,9 @@ class SettingsDialog:
         self.win = tk.Toplevel(parent)
         self.win.title(tr(cfg, "set_title"))
         self.win.geometry("700x640")
-        apply_theme(self.win)
-        self.win.configure(bg=THEME["bg"])
+        self.palette = CURRENT_THEME["palette"]
+        apply_theme(self.win, self.palette)
+        self.win.configure(bg=self.palette["bg"])
         self.win.transient(parent)
         try:
             self.win.grab_set()
@@ -833,7 +881,7 @@ class SettingsDialog:
     def _build_storage_tab(self, title):
         tab = ttk.Frame(self.nb)
         self.nb.add(tab, text=title)
-        # 语言
+        # 语言 + 界面风格
         row0 = ttk.Frame(tab)
         row0.pack(fill="x", padx=8, pady=6)
         ttk.Label(row0, text=tr(self.cfg, "set_lang"), width=14).pack(side="left")
@@ -843,8 +891,20 @@ class SettingsDialog:
                      width=16).pack(side="left", padx=6)
         ttk.Label(row0, text=" / ".join("%s=%s" % (k, v) for k, v in LANGUAGES.items()),
                   style="Muted.TLabel").pack(side="left")
-        make_button(row0, tr(self.cfg, "set_btn_apply"), self._apply_lang,
-                    kind="ghost").pack(side="right")
+
+        rowT = ttk.Frame(tab)
+        rowT.pack(fill="x", padx=8, pady=6)
+        ttk.Label(rowT, text=tr(self.cfg, "set_theme"), width=14).pack(side="left")
+        self.theme_var = tk.StringVar(value=self.cfg.get("theme", "dark"))
+        ttk.Combobox(rowT, textvariable=self.theme_var, state="readonly",
+                     values=list(THEMES.keys()),
+                     width=16).pack(side="left", padx=6)
+        names = " / ".join("%s=%s" % (k, tr(self.cfg, "theme_" + k))
+                           for k in THEMES.keys())
+        ttk.Label(rowT, text=names, style="Muted.TLabel", wraplength=430,
+                  justify="left").pack(side="left", fill="x")
+        make_button(tab, tr(self.cfg, "set_btn_apply"), self._apply_all,
+                    kind="accent").pack(anchor="e", padx=8, pady=6)
         # 灵敏度
         row = ttk.Frame(tab)
         row.pack(fill="x", padx=8, pady=6)
@@ -905,8 +965,9 @@ class SettingsDialog:
         ttk.Label(tab, style="Muted.TLabel", wraplength=600, justify="left",
                   text=tr(self.cfg, "set_log_tip")).pack(anchor="w", padx=8, pady=(0, 6))
 
-    def _apply_lang(self):
+    def _apply_all(self):
         self.cfg["language"] = self.lang_var.get()
+        self.cfg["theme"] = self.theme_var.get()
         save_config(self.cfg)
         if self.on_change:
             self.on_change()
@@ -992,14 +1053,15 @@ class App:
         self.root = root
         root.geometry("1280x800")
         root.minsize(1024, 640)
-        apply_theme(root)
-        root.configure(bg=THEME["bg"])
         self.cfg = load_config() or {
             "mode": "exam", "camera": 0, "cameras": ["0"],
             "detect_width": 1280, "hand_width": 640,
             "max_faces": 20, "batch_size": 12,
             "sensitivity": 7, "sound": True, "save_snapshots": True,
             "log_dir": "logs", "language": "zh_CN"}
+        self.palette = set_current_theme(self.cfg.get("theme", "dark"))
+        apply_theme(root, self.palette)
+        root.configure(bg=self.palette["bg"])
         self.q = queue.Queue()
         self.stop_ev = threading.Event()
         self.workers = []
@@ -1042,8 +1104,8 @@ class App:
         # 状态条（颜色随状态变化：绿=正常监测中，红=有报警，灰=未开始）
         self.status_var = tk.StringVar(value=self._T("status_idle"))
         self.status_lbl = tk.Label(main, textvariable=self.status_var, anchor="w",
-                                   padx=12, pady=6, bg=THEME["panel"],
-                                   fg=THEME["muted"],
+                                   padx=12, pady=6, bg=self.palette["panel"],
+                                   fg=self.palette["muted"],
                                    font=("Microsoft YaHei UI", 9, "bold"))
         self.status_lbl.pack(side="bottom", fill="x")
         self._status_state = None
@@ -1051,7 +1113,8 @@ class App:
         left = ttk.LabelFrame(main, style="Card.TLabelframe")
         self.video_frame_lf = left
         left.pack(side="left", fill="both", expand=True, padx=(0, 10))
-        self.video_label = tk.Label(left, bg="#070b13", fg="#6fa8ff",
+        self.video_label = tk.Label(left, bg=self.palette["video_bg"],
+                                    fg=self.palette["video_fg"],
                                     font=("Microsoft YaHei UI", 13))
         self.video_label.pack(fill="both", expand=True, padx=6, pady=6)
         self._reg(self.video_frame_lf, "video_frame")
@@ -1168,8 +1231,9 @@ class App:
         self._reg(self.roster_frame, "roster_frame")
         self.roster_list = tk.Listbox(self.roster_frame, height=7,
                                       font=("Microsoft YaHei UI", 9),
-                                      bg="#121a2a", fg="#dde6f5",
-                                      selectbackground="#3d7bd9",
+                                      bg=self.palette["list_bg"],
+                                      fg=self.palette["list_text"],
+                                      selectbackground=self.palette["accent"],
                                       selectforeground="#ffffff",
                                       highlightthickness=0, bd=0,
                                       activestyle="none")
@@ -1200,17 +1264,18 @@ class App:
         self.log_frame.pack(fill="both", expand=True, pady=(0, 10))
         self.log_text = tk.Text(self.log_frame, height=14, state="disabled",
                                 wrap="word", font=("Consolas", 9),
-                                bg="#0a0f18", fg="#c9d4e3",
+                                bg=self.palette["console_bg"],
+                                fg=self.palette["console_text"],
                                 insertbackground="#ffffff",
-                                selectbackground="#3d7bd9",
+                                selectbackground=self.palette["accent"],
                                 highlightthickness=0, bd=0, padx=6, pady=4)
         sb = ttk.Scrollbar(self.log_frame, command=self.log_text.yview)
         self.log_text.configure(yscrollcommand=sb.set)
         self.log_text.pack(side="left", fill="both", expand=True)
         sb.pack(side="right", fill="y")
-        self.log_text.tag_configure("warn", foreground="#ff7b72")
-        self.log_text.tag_configure("ok", foreground="#56d364")
-        self.log_text.tag_configure("info", foreground="#8b949e")
+        self.log_text.tag_configure("warn", foreground=self.palette["log_warn"])
+        self.log_text.tag_configure("ok", foreground=self.palette["log_ok"])
+        self.log_text.tag_configure("info", foreground=self.palette["log_info"])
 
         b2 = ttk.Frame(right, style="Panel.TFrame")
         b2.pack(fill="x")
@@ -1243,11 +1308,20 @@ class App:
         return ", ".join(str(c) for c in cams)
 
     def _apply_language(self):
-        """语言切换：重建右侧面板并刷新标题/状态。"""
+        """语言/主题切换：重新应用配色并重建右侧面板。"""
+        self.palette = set_current_theme(self.cfg.get("theme", "dark"))
+        apply_theme(self.root, self.palette)
+        self.root.configure(bg=self.palette["bg"])
         self._build_right()
         self.video_frame_lf.config(text=self._T("video_frame"))
-        if not self.workers:
-            self.video_label.configure(text=self._T("video_placeholder"))
+        if hasattr(self, "video_label"):
+            self.video_label.configure(bg=self.palette["video_bg"],
+                                       fg=self.palette["video_fg"])
+            if not self.workers:
+                self.video_label.configure(text=self._T("video_placeholder"))
+        if hasattr(self, "status_lbl"):
+            self.status_lbl.configure(bg=self.palette["panel"],
+                                      fg=self.palette["muted"])
         self.status_var.set(self._T("status_idle") if not self.workers
                             else self.status_var.get())
         self.root.title("%s v%s" % (self._T("app_title"), APP_VERSION))
@@ -1352,7 +1426,8 @@ class App:
             self.status_var.set(self._T("status_stopped"))
         self._status_state = None
         if hasattr(self, "status_lbl"):
-            self.status_lbl.configure(bg=THEME["panel"], fg=THEME["muted"])
+            self.status_lbl.configure(bg=self.palette["panel"],
+                                      fg=self.palette["muted"])
         save_config(self.cfg)
 
     def on_close(self):
@@ -1401,9 +1476,9 @@ class App:
                     if _state != self._status_state:
                         self._status_state = _state
                         if alert:
-                            self.status_lbl.configure(bg=THEME["red"], fg="#ffffff")
+                            self.status_lbl.configure(bg=self.palette["red"], fg="#ffffff")
                         else:
-                            self.status_lbl.configure(bg="#1f9d55", fg="#ffffff")
+                            self.status_lbl.configure(bg=self.palette["green"], fg="#ffffff")
                 elif kind == "attend":
                     _, cam_label, name = item
                     prefix = "[%s] " % cam_label if cam_label else ""
