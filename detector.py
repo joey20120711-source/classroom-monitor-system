@@ -36,6 +36,8 @@ from collections import deque
 import cv2
 import numpy as np
 
+from i18n import tr, labels_for
+
 # mediapipe 0.10.18 起旧版 solutions 移到 mediapipe.python 子包下，用 importlib 导入
 mp_face_detection = importlib.import_module("mediapipe.python.solutions.face_detection")
 mp_face_mesh = importlib.import_module("mediapipe.python.solutions.face_mesh")
@@ -69,32 +71,9 @@ FACE_OVAL = [10, 338, 297, 332, 284, 251, 389, 356, 454, 323, 361, 288,
              397, 365, 379, 378, 400, 377, 152, 148, 176, 149, 150, 136,
              172, 58, 132, 93, 234, 127, 162, 21, 54, 103, 67, 109]
 
-# ---------------- 提示文字（考试模式 / 上课模式） ----------------
-LABELS_EXAM = {
-    "look_left": "向左张望(疑似偷看)",
-    "look_right": "向右张望(疑似偷看)",
-    "look_down_deep": "深度低头(疑似看桌下小抄)",
-    "sleep": "闭眼+低头(疑似睡觉)",
-    "talk": "转头说话(疑似交头接耳)",
-    "hand_face": "手靠近面部(疑似玩手机)",
-    "multi": "两人靠拢(疑似交头接耳)",
-    "lying": "趴桌(疑似睡觉)",
-    "mild": "低头看卷子/书写(正常)",
-    "supporting": "手撑头/托腮(正常)",
-}
-
-LABELS_CLASS = {
-    "look_left": "长时间看左边",
-    "look_right": "长时间看右边",
-    "look_down_deep": "深度低头(疑似瞌睡/看桌下)",
-    "sleep": "闭眼+低头(疑似睡觉)",
-    "talk": "疑似交头接耳",
-    "hand_face": "疑似使用手机",
-    "multi": "两人靠拢(疑似交头接耳)",
-    "lying": "趴桌(疑似睡觉)",
-    "mild": "低头看书/写字(正常)",
-    "supporting": "手撑头/托腮(正常)",
-}
+# ---------------- 提示文字（多语言，由 i18n 提供；此处保留简中默认值供测试引用） ----------------
+LABELS_EXAM = labels_for({"language": "zh_CN"}, "exam")
+LABELS_CLASS = labels_for({"language": "zh_CN"}, "class")
 
 DEFAULT_THRESHOLDS = {
     "yaw_threshold": 0.22,          # 头左右转动的判定阈值（相对本人基线）
@@ -437,7 +416,7 @@ class FaceTracker:
             self.alert_last_end[key] = ts
             events.append({"event": "end", "label": labels[key], "key": key,
                            "ts": ts, "fid": self.fid,
-                           "detail": "持续 %.1f 秒" % dur})
+                           "detail": labels.get("_dur", "%.1fs") % dur})
 
         out = {"bbox": det["bbox"], "ok": not active,
                "labels": [labels[k] for k in sorted(active)], "fid": self.fid}
@@ -523,8 +502,10 @@ class BehaviorEngine:
     def _labels(self):
         mode = self.cfg.get("mode", "exam")
         if mode == "rollcall":
-            return {}
-        return LABELS_EXAM if mode == "exam" else LABELS_CLASS
+            return {"_dur": tr(self.cfg, "dur_seconds")}
+        l = labels_for(self.cfg, mode)
+        l["_dur"] = tr(self.cfg, "dur_seconds")
+        return l
 
     def _detect_boxes(self, det_frame):
         """在检测帧上找出人脸框。返回 (kept_boxes, skipped, dw, dh)。"""
@@ -599,12 +580,11 @@ class BehaviorEngine:
             if len(idxs) < batch_size:
                 idxs += list(range(0, batch_size - len(idxs)))
             self._face_idx = (self._face_idx + batch_size) % len(boxes)
-            crowd_note = "画面中 %d 人，轮流分析中（每帧 %d 人，可在设置里调整）" % (
-                len(boxes), batch_size)
+            crowd_note = tr(self.cfg, "crowd_rotating", len(boxes), batch_size)
         else:
             idxs = list(range(len(boxes)))
         if skipped > 0:
-            crowd_note = "画面中还有 %d 人未分析（太远/太小或超出同时分析人数上限）" % skipped
+            crowd_note = tr(self.cfg, "crowd_skipped", skipped)
 
         # ---- 两人靠拢：按全部框计算（靠得近才疑似交流） ----
         multi_flags = [False] * len(boxes)
@@ -713,10 +693,10 @@ class BehaviorEngine:
                         ts - self.no_face_since >= th["face_hidden_duration"]:
                     self.face_hidden_active = True
                     self.face_hidden_since = ts
-                    events.append({"event": "start", "label": "埋头/转身(疑似看桌下)",
+                    events.append({"event": "start", "label": tr(self.cfg, "lab_face_hidden"),
                                    "key": "face_hidden", "ts": ts, "fid": 0})
                 if self.face_hidden_active:
-                    global_alerts.append("埋头/转身(疑似看桌下)")
+                    global_alerts.append(tr(self.cfg, "lab_face_hidden"))
             else:
                 # 没人 → 离座
                 if self.no_face_since is None:
@@ -724,23 +704,23 @@ class BehaviorEngine:
                 elif not self.leave_active and ts - self.no_face_since >= th["leave_duration"]:
                     self.leave_active = True
                     self.leave_since = ts
-                    events.append({"event": "start", "label": "画面内无人(疑似离座)",
+                    events.append({"event": "start", "label": tr(self.cfg, "lab_leave"),
                                    "key": "leave", "ts": ts, "fid": 0})
                 if self.leave_active:
-                    global_alerts.append("画面内无人(疑似离座)")
+                    global_alerts.append(tr(self.cfg, "lab_leave"))
         else:
             self.last_face_ts = ts
             self.no_face_since = None
             if self.face_hidden_active:
                 self.face_hidden_active = False
-                events.append({"event": "end", "label": "埋头/转身(疑似看桌下)",
+                events.append({"event": "end", "label": tr(self.cfg, "lab_face_hidden"),
                                "key": "face_hidden", "ts": ts, "fid": 0,
-                               "detail": "持续 %.1f 秒" % (ts - self.face_hidden_since)})
+                               "detail": tr(self.cfg, "dur_seconds", ts - self.face_hidden_since)})
             if self.leave_active:
                 self.leave_active = False
-                events.append({"event": "end", "label": "画面内无人(疑似离座)",
+                events.append({"event": "end", "label": tr(self.cfg, "lab_leave"),
                                "key": "leave", "ts": ts, "fid": 0,
-                               "detail": "持续 %.1f 秒" % (ts - self.leave_since)})
+                               "detail": tr(self.cfg, "dur_seconds", ts - self.leave_since)})
 
         # 检测框坐标放大回原图尺寸
         for d in detections:
