@@ -38,8 +38,8 @@
     "lie_drop_ratio": 1.3,
     "lie_duration": 2.5,
     "eat_duration": 2.5,
-    "chew_transitions": 4,
-    "chew_opens": 3,
+    "chew_transitions": 3,
+    "chew_std_min": 0.05,
     "face_hidden_duration": 3.0,
     "leave_duration": 6.0,
     "cooldown": 10.0
