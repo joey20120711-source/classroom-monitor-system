@@ -198,6 +198,127 @@ def compose_grid(frames, cfg):
     return canvas
 
 
+# ---------------------------------------------------------------- 界面主题（深色仪表盘）
+THEME = {
+    "bg": "#0e1320",        # 窗口背景
+    "panel": "#161d2c",     # 侧栏面板
+    "card": "#1d2740",      # 卡片
+    "field": "#243049",     # 输入框
+    "text": "#dde6f5",      # 主文字
+    "muted": "#8a97ad",     # 次要文字
+    "accent": "#4f8ef7",    # 强调蓝
+    "green": "#2ecc71",     # 正常绿
+    "red": "#ef5350",       # 报警红
+    "amber": "#f6c344",     # 提示黄
+    "border": "#2b3850",
+}
+
+
+def apply_theme(root):
+    """应用深色仪表盘主题（ttk 全局样式）。"""
+    style = ttk.Style(root)
+    try:
+        style.theme_use("clam")
+    except Exception:
+        pass
+    c = THEME
+    style.configure(".", background=c["bg"], foreground=c["text"],
+                    font=("Microsoft YaHei UI", 9))
+    style.configure("TFrame", background=c["bg"])
+    style.configure("Panel.TFrame", background=c["panel"])
+    style.configure("Card.TFrame", background=c["card"])
+    style.configure("TLabel", background=c["bg"], foreground=c["text"])
+    style.configure("Panel.TLabel", background=c["panel"], foreground=c["text"])
+    style.configure("Card.TLabel", background=c["card"], foreground=c["text"])
+    style.configure("Muted.TLabel", background=c["bg"], foreground=c["muted"])
+    style.configure("PanelMuted.TLabel", background=c["panel"], foreground=c["muted"])
+    style.configure("CardMuted.TLabel", background=c["card"], foreground=c["muted"])
+    style.configure("Title.TLabel", background=c["bg"], foreground=c["accent"],
+                    font=("Microsoft YaHei UI", 12, "bold"))
+    style.configure("Head.TLabel", background=c["bg"], foreground=c["text"],
+                    font=("Microsoft YaHei UI", 10, "bold"))
+    style.configure("TLabelframe", background=c["bg"], bordercolor=c["border"],
+                    borderwidth=1, relief="solid")
+    style.configure("TLabelframe.Label", background=c["bg"], foreground=c["accent"],
+                    font=("Microsoft YaHei UI", 10, "bold"))
+    style.configure("Card.TLabelframe", background=c["card"], bordercolor=c["border"],
+                    borderwidth=1, relief="solid")
+    style.configure("Card.TLabelframe.Label", background=c["card"], foreground=c["accent"],
+                    font=("Microsoft YaHei UI", 10, "bold"))
+    style.configure("TButton", background=c["card"], foreground=c["text"],
+                    bordercolor=c["border"], padding=(10, 6), relief="flat")
+    style.map("TButton",
+              background=[("active", c["field"]), ("disabled", c["card"])],
+              foreground=[("disabled", c["muted"])])
+    style.configure("Accent.TButton", background=c["accent"], foreground="#ffffff",
+                    padding=(10, 6), relief="flat")
+    style.map("Accent.TButton", background=[("active", "#669ffb")])
+    style.configure("TCheckbutton", background=c["bg"], foreground=c["text"])
+    style.map("TCheckbutton",
+              background=[("active", c["bg"])],
+              indicatorcolor=[("selected", c["accent"]), ("!selected", c["field"])])
+    style.configure("TRadiobutton", background=c["bg"], foreground=c["text"],
+                    padding=4)
+    style.map("TRadiobutton",
+              background=[("active", c["bg"])],
+              indicatorcolor=[("selected", c["accent"]), ("!selected", c["field"])])
+    style.configure("TCombobox", fieldbackground=c["field"], background=c["field"],
+                    foreground=c["text"], arrowcolor=c["text"], bordercolor=c["border"],
+                    padding=4)
+    style.map("TCombobox",
+              fieldbackground=[("readonly", c["field"])],
+              foreground=[("readonly", c["text"])],
+              selectbackground=[("readonly", c["field"])],
+              selectforeground=[("readonly", c["text"])])
+    style.configure("TEntry", fieldbackground=c["field"], foreground=c["text"],
+                    bordercolor=c["border"], insertcolor=c["text"], padding=4)
+    style.configure("TSpinbox", fieldbackground=c["field"], foreground=c["text"],
+                    bordercolor=c["border"], arrowcolor=c["text"], padding=4)
+    style.configure("Horizontal.TScale", background=c["bg"], troughcolor=c["field"],
+                    bordercolor=c["border"], lightcolor=c["accent"], darkcolor=c["accent"])
+    style.configure("Panel.Horizontal.TScale", background=c["panel"],
+                    troughcolor=c["field"], bordercolor=c["border"],
+                    lightcolor=c["accent"], darkcolor=c["accent"])
+    style.configure("Panel.TCheckbutton", background=c["panel"], foreground=c["text"])
+    style.map("Panel.TCheckbutton",
+              background=[("active", c["panel"])],
+              indicatorcolor=[("selected", c["accent"]), ("!selected", c["field"])])
+    style.configure("Panel.TRadiobutton", background=c["panel"], foreground=c["text"],
+                    padding=4)
+    style.map("Panel.TRadiobutton",
+              background=[("active", c["panel"])],
+              indicatorcolor=[("selected", c["accent"]), ("!selected", c["field"])])
+    style.configure("TNotebook", background=c["bg"], bordercolor=c["border"], borderwidth=0)
+    style.configure("TNotebook.Tab", background=c["card"], foreground=c["muted"],
+                    padding=(14, 7))
+    style.map("TNotebook.Tab",
+              background=[("selected", c["accent"])],
+              foreground=[("selected", "#ffffff")])
+    style.configure("TSeparator", background=c["border"])
+    return style
+
+
+BUTTON_COLORS = {
+    "primary": {"bg": "#1f9d55", "fg": "#ffffff", "abg": "#27b463"},
+    "danger": {"bg": "#c0392b", "fg": "#ffffff", "abg": "#e74c3c"},
+    "accent": {"bg": "#3d7bd9", "fg": "#ffffff", "abg": "#4f8ef7"},
+    "ghost": {"bg": "#22304a", "fg": "#dde6f5", "abg": "#2b3d5e"},
+    "link": {"bg": "#161d2c", "fg": "#6fa8ff", "abg": "#1d2740"},
+}
+
+
+def make_button(parent, text, command, kind="ghost", **kw):
+    """统一风格的扁平按钮（带悬停色）。"""
+    colors = BUTTON_COLORS.get(kind, BUTTON_COLORS["ghost"])
+    b = tk.Button(parent, text=text, command=command,
+                  bg=colors["bg"], fg=colors["fg"],
+                  activebackground=colors["abg"], activeforeground=colors["fg"],
+                  relief="flat", bd=0, cursor="hand2",
+                  font=("Microsoft YaHei UI", 9, "bold"),
+                  padx=10, pady=6, **kw)
+    return b
+
+
 # ---------------------------------------------------------------- 异常截图与裁剪
 def save_snapshots_and_crops(pil, res, cfg, out_q, cam_index=0):
     """保存异常瞬间的整幅截图，并把异常人物区域单独裁剪出来保存。"""
@@ -643,7 +764,9 @@ class SettingsDialog:
         self._regs = []
         self.win = tk.Toplevel(parent)
         self.win.title(tr(cfg, "set_title"))
-        self.win.geometry("680x620")
+        self.win.geometry("700x640")
+        apply_theme(self.win)
+        self.win.configure(bg=THEME["bg"])
         self.win.transient(parent)
         try:
             self.win.grab_set()
@@ -656,12 +779,13 @@ class SettingsDialog:
         self._build_storage_tab(tr(cfg, "set_tab_storage"))
         btns = ttk.Frame(self.win)
         btns.pack(fill="x", padx=8, pady=(0, 4))
-        self.btn_reset = tk.Button(btns, text=tr(cfg, "set_btn_reset"), command=self._reset)
+        self.btn_reset = make_button(btns, tr(cfg, "set_btn_reset"), self._reset,
+                                     kind="ghost")
         self.btn_reset.pack(side="left")
-        self.btn_close = tk.Button(btns, text=tr(cfg, "set_btn_close"),
-                                   command=self.win.destroy)
+        self.btn_close = make_button(btns, tr(cfg, "set_btn_close"), self.win.destroy,
+                                     kind="accent")
         self.btn_close.pack(side="right")
-        self.tip_label = ttk.Label(self.win, foreground="#888888", wraplength=640,
+        self.tip_label = ttk.Label(self.win, style="Muted.TLabel", wraplength=660,
                                    justify="left", text=tr(cfg, "set_tip"))
         self.tip_label.pack(fill="x", padx=8, pady=(0, 8))
 
@@ -701,8 +825,8 @@ class SettingsDialog:
             d = ttk.Label(row, text=str(var.get()), width=5)
             d.pack(side="left")
             self.disp[key] = d
-            ttk.Label(row, text=tr(self.cfg, tip_key), foreground="#999999",
-                      font=("Microsoft YaHei", 8)).pack(side="right")
+            ttk.Label(row, text=tr(self.cfg, tip_key), style="Muted.TLabel",
+                      font=("Microsoft YaHei UI", 8)).pack(side="right")
 
     def _build_storage_tab(self, title):
         tab = ttk.Frame(self.nb)
@@ -716,9 +840,9 @@ class SettingsDialog:
                      values=list(LANGUAGES.keys()),
                      width=16).pack(side="left", padx=6)
         ttk.Label(row0, text=" / ".join("%s=%s" % (k, v) for k, v in LANGUAGES.items()),
-                  foreground="#888888").pack(side="left")
-        ttk.Button(row0, text=tr(self.cfg, "set_btn_apply"),
-                   command=self._apply_lang).pack(side="right")
+                  style="Muted.TLabel").pack(side="left")
+        make_button(row0, tr(self.cfg, "set_btn_apply"), self._apply_lang,
+                    kind="ghost").pack(side="right")
         # 灵敏度
         row = ttk.Frame(tab)
         row.pack(fill="x", padx=8, pady=6)
@@ -728,7 +852,7 @@ class SettingsDialog:
                   command=self._on_sens).pack(side="left", fill="x", expand=True, padx=6)
         self.sens_disp = ttk.Label(row, text=str(self.sens_var.get()), width=3)
         self.sens_disp.pack(side="left")
-        ttk.Label(tab, foreground="#888888", text=tr(self.cfg, "set_sens_tip")).pack(
+        ttk.Label(tab, style="Muted.TLabel", text=tr(self.cfg, "set_sens_tip")).pack(
             anchor="w", padx=8)
         # 处理分辨率
         row2 = ttk.Frame(tab)
@@ -737,7 +861,7 @@ class SettingsDialog:
         self.dw_var = tk.IntVar(value=int(self.cfg.get("detect_width", 1280)))
         ttk.Spinbox(row2, from_=480, to=1920, increment=160, textvariable=self.dw_var,
                     width=8, command=self._on_dw).pack(side="left", padx=6)
-        ttk.Label(tab, foreground="#888888", text=tr(self.cfg, "set_dw_tip")).pack(
+        ttk.Label(tab, style="Muted.TLabel", text=tr(self.cfg, "set_dw_tip")).pack(
             anchor="w", padx=8)
         # 最多同时分析人数
         row2b = ttk.Frame(tab)
@@ -746,7 +870,7 @@ class SettingsDialog:
         self.mf_var = tk.IntVar(value=int(self.cfg.get("max_faces", 20)))
         ttk.Spinbox(row2b, from_=1, to=60, increment=1, textvariable=self.mf_var,
                     width=8, command=self._on_mf).pack(side="left", padx=6)
-        ttk.Label(tab, foreground="#888888", wraplength=600, justify="left",
+        ttk.Label(tab, style="Muted.TLabel", wraplength=600, justify="left",
                   text=tr(self.cfg, "set_mf_tip")).pack(anchor="w", padx=8)
         # 分批分析大小
         row2c = ttk.Frame(tab)
@@ -755,7 +879,7 @@ class SettingsDialog:
         self.bs_var = tk.IntVar(value=int(self.cfg.get("batch_size", 12)))
         ttk.Spinbox(row2c, from_=1, to=54, increment=1, textvariable=self.bs_var,
                     width=8, command=self._on_bs).pack(side="left", padx=6)
-        ttk.Label(tab, foreground="#888888", wraplength=600, justify="left",
+        ttk.Label(tab, style="Muted.TLabel", wraplength=600, justify="left",
                   text=tr(self.cfg, "set_bs_tip")).pack(anchor="w", padx=8)
         # 录像分析帧间隔
         row2d = ttk.Frame(tab)
@@ -764,7 +888,7 @@ class SettingsDialog:
         self.vs_var = tk.IntVar(value=int(self.cfg.get("video_frame_skip", 1)))
         ttk.Spinbox(row2d, from_=1, to=10, increment=1, textvariable=self.vs_var,
                     width=8, command=self._on_vs).pack(side="left", padx=6)
-        ttk.Label(tab, foreground="#888888", wraplength=600, justify="left",
+        ttk.Label(tab, style="Muted.TLabel", wraplength=600, justify="left",
                   text=tr(self.cfg, "set_vskip_tip")).pack(anchor="w", padx=8)
         # 截图文件夹
         row3 = ttk.Frame(tab)
@@ -772,11 +896,11 @@ class SettingsDialog:
         ttk.Label(row3, text=tr(self.cfg, "set_log"), width=14).pack(side="left")
         self.log_var = tk.StringVar(value=self.cfg.get("log_dir") or "logs")
         ttk.Entry(row3, textvariable=self.log_var, width=26).pack(side="left", padx=6)
-        ttk.Button(row3, text=tr(self.cfg, "set_btn_browse"),
-                   command=self._browse_log).pack(side="left")
-        ttk.Button(row3, text=tr(self.cfg, "set_btn_open_snap"),
-                   command=self._open_snaps).pack(side="left", padx=(6, 0))
-        ttk.Label(tab, foreground="#888888", wraplength=600, justify="left",
+        make_button(row3, tr(self.cfg, "set_btn_browse"), self._browse_log,
+                    kind="ghost").pack(side="left")
+        make_button(row3, tr(self.cfg, "set_btn_open_snap"), self._open_snaps,
+                    kind="ghost").pack(side="left", padx=(6, 0))
+        ttk.Label(tab, style="Muted.TLabel", wraplength=600, justify="left",
                   text=tr(self.cfg, "set_log_tip")).pack(anchor="w", padx=8, pady=(0, 6))
 
     def _apply_lang(self):
@@ -866,6 +990,8 @@ class App:
         self.root = root
         root.geometry("1280x800")
         root.minsize(1024, 640)
+        apply_theme(root)
+        root.configure(bg=THEME["bg"])
         self.cfg = load_config() or {
             "mode": "exam", "camera": 0, "cameras": ["0"],
             "detect_width": 1280, "hand_width": 640,
@@ -907,24 +1033,29 @@ class App:
     # ---------------- 界面 ----------------
     def _build_ui(self):
         self.root.title("%s v%s" % (self._T("app_title"), APP_VERSION))
-        main = ttk.Frame(self.root, padding=8)
+        main = ttk.Frame(self.root, padding=(10, 8))
         main.pack(fill="both", expand=True)
         self.main = main
 
+        # 状态条（颜色随状态变化：绿=正常监测中，红=有报警，灰=未开始）
         self.status_var = tk.StringVar(value=self._T("status_idle"))
-        ttk.Label(main, textvariable=self.status_var, relief="sunken",
-                  anchor="w", padding=4).pack(side="bottom", fill="x")
+        self.status_lbl = tk.Label(main, textvariable=self.status_var, anchor="w",
+                                   padx=12, pady=6, bg=THEME["panel"],
+                                   fg=THEME["muted"],
+                                   font=("Microsoft YaHei UI", 9, "bold"))
+        self.status_lbl.pack(side="bottom", fill="x")
+        self._status_state = None
 
-        left = ttk.LabelFrame(main)
+        left = ttk.LabelFrame(main, style="Card.TLabelframe")
         self.video_frame_lf = left
-        left.pack(side="left", fill="both", expand=True, padx=(0, 8))
-        self.video_label = tk.Label(left, bg="#101418", fg="#8ab4f8",
-                                    font=("Microsoft YaHei", 14))
-        self.video_label.pack(fill="both", expand=True, padx=4, pady=4)
+        left.pack(side="left", fill="both", expand=True, padx=(0, 10))
+        self.video_label = tk.Label(left, bg="#070b13", fg="#6fa8ff",
+                                    font=("Microsoft YaHei UI", 13))
+        self.video_label.pack(fill="both", expand=True, padx=6, pady=6)
         self._reg(self.video_frame_lf, "video_frame")
         self.video_label.configure(text=self._T("video_placeholder"))
 
-        self.right = ttk.Frame(main, width=340)
+        self.right = ttk.Frame(main, width=360, style="Panel.TFrame")
         self.right.pack(side="right", fill="y")
         self.right.pack_propagate(False)
         self._build_right()
@@ -936,161 +1067,173 @@ class App:
         self._regs = []
         right = self.right
 
+        # 顶部标题
+        self._head_lbl = ttk.Label(right, text="%s  v%s" % (self._T("app_title"), APP_VERSION),
+                                   style="Title.TLabel")
+        self._head_lbl.pack(anchor="w", pady=(2, 12))
+
         # 模式
-        lbl = ttk.Label(right, text=self._T("lbl_mode"),
-                        font=("Microsoft YaHei", 10, "bold"))
-        lbl.pack(anchor="w", pady=(0, 2))
+        lbl = ttk.Label(right, text=self._T("lbl_mode"), style="Head.TLabel")
+        lbl.pack(anchor="w", pady=(0, 4))
         self._reg(lbl, "lbl_mode")
         self.mode_var = tk.StringVar(value=self.cfg.get("mode", "exam"))
-        mf = ttk.Frame(right)
-        mf.pack(anchor="w", pady=(0, 8))
+        mf = ttk.Frame(right, style="Panel.TFrame")
+        mf.pack(anchor="w", pady=(0, 10))
         for val, key in (("exam", "mode_exam_strict"), ("class", "mode_class"),
                          ("rollcall", "mode_rollcall")):
             rb = ttk.Radiobutton(mf, text=self._T(key), value=val,
-                                 variable=self.mode_var, command=self._on_mode)
+                                 variable=self.mode_var, command=self._on_mode,
+                                 style="Panel.TRadiobutton")
             rb.pack(side="left", padx=(0, 8))
             self._reg(rb, key)
 
         # 摄像头
-        lbl = ttk.Label(right, text=self._T("lbl_camera"),
-                        font=("Microsoft YaHei", 10, "bold"))
-        lbl.pack(anchor="w", pady=(0, 2))
+        lbl = ttk.Label(right, text=self._T("lbl_camera"), style="Head.TLabel")
+        lbl.pack(anchor="w", pady=(0, 4))
         self._reg(lbl, "lbl_camera")
         self.cam_var = tk.StringVar(value=self._cam_text())
-        ttk.Combobox(right, textvariable=self.cam_var, width=30,
+        ttk.Combobox(right, textvariable=self.cam_var, width=32,
                      values=("0", "1", "0, 1", "0, rtsp://")).pack(fill="x")
-        b = tk.Button(right, text=self._T("btn_pick_video"), command=self._pick_video)
-        b.pack(anchor="w", pady=(2, 0))
+        b = make_button(right, self._T("btn_pick_video"), self._pick_video,
+                        kind="ghost")
+        b.pack(anchor="w", pady=(6, 0))
         self._reg(b, "btn_pick_video")
-        hint = ttk.Label(right, text=self._T("hint_camera"),
-                         foreground="#888888", wraplength=310, justify="left")
-        hint.pack(anchor="w", pady=(2, 8))
+        hint = ttk.Label(right, text=self._T("hint_camera"), style="PanelMuted.TLabel",
+                         wraplength=320, justify="left")
+        hint.pack(anchor="w", pady=(4, 10))
         self._reg(hint, "hint_camera")
 
         # 按钮
-        btns = ttk.Frame(right)
-        btns.pack(fill="x", pady=(0, 8))
-        self.btn_start = tk.Button(btns, text=self._T("btn_start"), bg="#2e7d32",
-                                   fg="white", font=("Microsoft YaHei", 10, "bold"),
-                                   activebackground="#1b5e20", command=self.start)
-        self.btn_start.pack(side="left", fill="x", expand=True, padx=(0, 3))
+        btns = ttk.Frame(right, style="Panel.TFrame")
+        btns.pack(fill="x", pady=(0, 10))
+        self.btn_start = make_button(btns, self._T("btn_start"), self.start,
+                                     kind="primary")
+        self.btn_start.pack(side="left", fill="x", expand=True, padx=(0, 4))
         self._reg(self.btn_start, "btn_start")
-        self.btn_stop = tk.Button(btns, text=self._T("btn_stop"), bg="#b71c1c",
-                                  fg="white", font=("Microsoft YaHei", 10, "bold"),
-                                  state="disabled", activebackground="#7f0000",
-                                  command=self.stop)
-        self.btn_stop.pack(side="left", fill="x", expand=True, padx=(3, 0))
+        self.btn_stop = make_button(btns, self._T("btn_stop"), self.stop,
+                                    kind="danger")
+        self.btn_stop.pack(side="left", fill="x", expand=True, padx=(4, 0))
         self._reg(self.btn_stop, "btn_stop")
+        self.btn_stop.config(state="disabled")
 
-        btn_set = tk.Button(right, text=self._T("btn_settings"),
-                            command=self.open_settings)
-        btn_set.pack(fill="x", pady=(0, 8))
+        btn_set = make_button(right, self._T("btn_settings"), self.open_settings,
+                              kind="ghost")
+        btn_set.pack(fill="x", pady=(0, 10))
         self._reg(btn_set, "btn_settings")
 
         # 灵敏度
         self.sens_label = ttk.Label(right, text=self._T("lbl_sensitivity",
                                                         self.cfg.get("sensitivity", 7)),
-                                    font=("Microsoft YaHei", 10, "bold"))
+                                    style="Head.TLabel")
         self.sens_label.pack(anchor="w")
         self.sens_var = tk.IntVar(value=int(self.cfg.get("sensitivity", 7)))
         ttk.Scale(right, from_=1, to=10, variable=self.sens_var,
-                  command=self._on_sens).pack(fill="x", pady=(2, 0))
+                  command=self._on_sens, style="Panel.Horizontal.TScale").pack(
+            fill="x", pady=(4, 0))
         hint = ttk.Label(right, text=self._T("hint_sens_scale"),
-                         foreground="#888888")
-        hint.pack(anchor="w", pady=(0, 8))
+                         style="PanelMuted.TLabel")
+        hint.pack(anchor="w", pady=(0, 10))
         self._reg(hint, "hint_sens_scale")
 
         # 选项
         self.sound_var = tk.BooleanVar(value=bool(self.cfg.get("sound", True)))
         chk = ttk.Checkbutton(right, text=self._T("chk_sound"),
-                              variable=self.sound_var, command=self._on_opts)
+                              variable=self.sound_var, command=self._on_opts,
+                              style="Panel.TCheckbutton")
         chk.pack(anchor="w")
         self._reg(chk, "chk_sound")
         self.snap_var = tk.BooleanVar(value=bool(self.cfg.get("save_snapshots", True)))
         chk = ttk.Checkbutton(right, text=self._T("chk_snap"),
-                              variable=self.snap_var, command=self._on_opts)
-        chk.pack(anchor="w", pady=(0, 4))
+                              variable=self.snap_var, command=self._on_opts,
+                              style="Panel.TCheckbutton")
+        chk.pack(anchor="w", pady=(2, 10))
         self._reg(chk, "chk_snap")
 
         # 手机推送
         push_cfg = self.cfg.get("push") or {}
-        lbl = ttk.Label(right, text=self._T("lbl_push"),
-                        font=("Microsoft YaHei", 10, "bold"))
-        lbl.pack(anchor="w", pady=(0, 2))
+        lbl = ttk.Label(right, text=self._T("lbl_push"), style="Head.TLabel")
+        lbl.pack(anchor="w", pady=(0, 4))
         self._reg(lbl, "lbl_push")
         self.push_var = tk.StringVar(value=push_cfg.get("key", ""))
-        ttk.Entry(right, textvariable=self.push_var, width=30).pack(fill="x")
+        ttk.Entry(right, textvariable=self.push_var, width=32).pack(fill="x")
         hint = ttk.Label(right, text=self._T("hint_push"),
-                         foreground="#888888", wraplength=310, justify="left")
-        hint.pack(anchor="w", pady=(2, 8))
+                         style="PanelMuted.TLabel", wraplength=320, justify="left")
+        hint.pack(anchor="w", pady=(4, 10))
         self._reg(hint, "hint_push")
 
         # 点名名单（仅点名模式显示）
-        self.roster_frame = ttk.LabelFrame(right)
+        self.roster_frame = ttk.LabelFrame(right, style="Card.TLabelframe")
         self._reg(self.roster_frame, "roster_frame")
         self.roster_list = tk.Listbox(self.roster_frame, height=7,
-                                      font=("Microsoft YaHei", 9))
-        self.roster_list.pack(fill="x", padx=4, pady=(4, 0))
-        r1 = ttk.Frame(self.roster_frame)
-        r1.pack(fill="x", padx=4, pady=2)
-        self.roster_entry = ttk.Entry(r1, width=14)
+                                      font=("Microsoft YaHei UI", 9),
+                                      bg="#121a2a", fg="#dde6f5",
+                                      selectbackground="#3d7bd9",
+                                      selectforeground="#ffffff",
+                                      highlightthickness=0, bd=0,
+                                      activestyle="none")
+        self.roster_list.pack(fill="x", padx=6, pady=(6, 0))
+        r1 = ttk.Frame(self.roster_frame, style="Card.TFrame")
+        r1.pack(fill="x", padx=6, pady=6)
+        self.roster_entry = ttk.Entry(r1, width=12)
         self.roster_entry.pack(side="left", fill="x", expand=True)
-        b = tk.Button(r1, text=self._T("btn_add"), command=self._roster_add)
-        b.pack(side="left", padx=(2, 0))
+        b = make_button(r1, self._T("btn_add"), self._roster_add, kind="ghost")
+        b.pack(side="left", padx=(4, 0))
         self._reg(b, "btn_add")
-        b = tk.Button(r1, text=self._T("btn_del"), command=self._roster_del)
-        b.pack(side="left", padx=(2, 0))
+        b = make_button(r1, self._T("btn_del"), self._roster_del, kind="ghost")
+        b.pack(side="left", padx=(4, 0))
         self._reg(b, "btn_del")
-        r2 = ttk.Frame(self.roster_frame)
-        r2.pack(fill="x", padx=4, pady=(0, 4))
-        b = tk.Button(r2, text=self._T("btn_import"), command=self._roster_import)
-        b.pack(side="left", fill="x", expand=True, padx=(0, 2))
+        r2 = ttk.Frame(self.roster_frame, style="Card.TFrame")
+        r2.pack(fill="x", padx=6, pady=(0, 6))
+        b = make_button(r2, self._T("btn_import"), self._roster_import, kind="ghost")
+        b.pack(side="left", fill="x", expand=True, padx=(0, 4))
         self._reg(b, "btn_import")
-        self.btn_enroll = tk.Button(r2, text=self._T("btn_enroll"), bg="#1565c0",
-                                    fg="white", command=self._enroll)
-        self.btn_enroll.pack(side="left", fill="x", expand=True, padx=(2, 0))
+        self.btn_enroll = make_button(r2, self._T("btn_enroll"), self._enroll,
+                                      kind="accent")
+        self.btn_enroll.pack(side="left", fill="x", expand=True, padx=(4, 0))
         self._reg(self.btn_enroll, "btn_enroll")
 
         # 日志
-        self.log_frame = ttk.LabelFrame(right)
+        self.log_frame = ttk.LabelFrame(right, style="Card.TLabelframe")
         self._reg(self.log_frame, "log_frame")
-        self.log_frame.pack(fill="both", expand=True, pady=(0, 6))
+        self.log_frame.pack(fill="both", expand=True, pady=(0, 10))
         self.log_text = tk.Text(self.log_frame, height=14, state="disabled",
-                                wrap="word", font=("Consolas", 9))
+                                wrap="word", font=("Consolas", 9),
+                                bg="#0a0f18", fg="#c9d4e3",
+                                insertbackground="#ffffff",
+                                selectbackground="#3d7bd9",
+                                highlightthickness=0, bd=0, padx=6, pady=4)
         sb = ttk.Scrollbar(self.log_frame, command=self.log_text.yview)
         self.log_text.configure(yscrollcommand=sb.set)
         self.log_text.pack(side="left", fill="both", expand=True)
         sb.pack(side="right", fill="y")
-        self.log_text.tag_configure("warn", foreground="#c62828")
-        self.log_text.tag_configure("ok", foreground="#2e7d32")
-        self.log_text.tag_configure("info", foreground="#555555")
+        self.log_text.tag_configure("warn", foreground="#ff7b72")
+        self.log_text.tag_configure("ok", foreground="#56d364")
+        self.log_text.tag_configure("info", foreground="#8b949e")
 
-        b2 = ttk.Frame(right)
+        b2 = ttk.Frame(right, style="Panel.TFrame")
         b2.pack(fill="x")
-        b = tk.Button(b2, text=self._T("btn_export"), command=self.export_csv)
-        b.pack(side="left", fill="x", expand=True, padx=(0, 3))
+        b = make_button(b2, self._T("btn_export"), self.export_csv, kind="ghost")
+        b.pack(side="left", fill="x", expand=True, padx=(0, 4))
         self._reg(b, "btn_export")
-        b = tk.Button(b2, text=self._T("btn_open_log"), command=self.open_log_dir)
-        b.pack(side="left", fill="x", expand=True, padx=(0, 3))
+        b = make_button(b2, self._T("btn_open_log"), self.open_log_dir, kind="ghost")
+        b.pack(side="left", fill="x", expand=True, padx=(0, 4))
         self._reg(b, "btn_open_log")
-        b = tk.Button(b2, text=self._T("btn_open_snap"), command=self.open_snap_dir)
-        b.pack(side="left", fill="x", expand=True, padx=(3, 0))
+        b = make_button(b2, self._T("btn_open_snap"), self.open_snap_dir, kind="ghost")
+        b.pack(side="left", fill="x", expand=True, padx=(4, 0))
         self._reg(b, "btn_open_snap")
 
         # 使用说明 + Server酱 获取推送 Key
-        b3 = ttk.Frame(right)
-        b3.pack(fill="x", pady=(4, 0))
-        b = tk.Button(b3, text=self._T("btn_manual"), command=self._open_manual,
-                      fg="#1565c0")
-        b.pack(side="left", fill="x", expand=True, padx=(0, 3))
+        b3 = ttk.Frame(right, style="Panel.TFrame")
+        b3.pack(fill="x", pady=(6, 0))
+        b = make_button(b3, self._T("btn_manual"), self._open_manual, kind="link")
+        b.pack(side="left", fill="x", expand=True, padx=(0, 4))
         self._reg(b, "btn_manual")
-        b = tk.Button(b3, text=self._T("btn_push_key"),
-                      command=self._open_push_site, fg="#1565c0")
-        b.pack(side="left", fill="x", expand=True, padx=(3, 0))
+        b = make_button(b3, self._T("btn_push_key"), self._open_push_site, kind="link")
+        b.pack(side="left", fill="x", expand=True, padx=(4, 0))
         self._reg(b, "btn_push_key")
 
         if self.cfg.get("mode") == "rollcall":
-            self.roster_frame.pack(before=self.log_frame, fill="x", pady=(0, 6))
+            self.roster_frame.pack(before=self.log_frame, fill="x", pady=(0, 10))
             self._refresh_roster()
 
     def _cam_text(self):
@@ -1205,6 +1348,9 @@ class App:
         if not silent:
             self._log(self._T("log_stopped"), "info")
             self.status_var.set(self._T("status_stopped"))
+        self._status_state = None
+        if hasattr(self, "status_lbl"):
+            self.status_lbl.configure(bg=THEME["panel"], fg=THEME["muted"])
         save_config(self.cfg)
 
     def on_close(self):
@@ -1248,6 +1394,14 @@ class App:
                         alert = self._T("status_att", total, len(self.att.roster))
                     self.status_var.set(self._T("status_running", total, fps_avg,
                                                 self._T(mode_txt), alert))
+                    # 状态条颜色：红=有报警，绿=正常监测
+                    _state = (True, bool(alert))
+                    if _state != self._status_state:
+                        self._status_state = _state
+                        if alert:
+                            self.status_lbl.configure(bg=THEME["red"], fg="#ffffff")
+                        else:
+                            self.status_lbl.configure(bg="#1f9d55", fg="#ffffff")
                 elif kind == "attend":
                     _, cam_label, name = item
                     prefix = "[%s] " % cam_label if cam_label else ""
