@@ -33,7 +33,7 @@ head-down while reading/writing, closing eyes while sitting upright.
 
 ## 2. Installation
 
-- **Portable (recommended):** download `ClassMonitor_v1.0.0_windows_portable.zip` from
+- **Portable (recommended):** download `ClassMonitor_v1.1.0_windows_portable.zip` from
   the [Releases page](https://github.com/joey20120711-source/classroom-monitor-system/releases),
   unzip, double-click `启动课堂监测.bat` (or run `ClassMonitor.exe`).
 - **From source:** install Python 3.10–3.12 (check "Add Python to PATH"), then run `run.bat`
