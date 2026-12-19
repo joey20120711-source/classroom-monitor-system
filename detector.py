@@ -93,6 +93,9 @@ DEFAULT_THRESHOLDS = {
     "multi_duration": 1.5,          # 靠拢持续多久算交头接耳（秒）
     "lie_drop_ratio": 1.3,          # 脸位置比平时低几倍脸高算"趴桌"
     "lie_duration": 2.5,            # 趴桌持续多久算睡觉（秒）
+    "eat_duration": 2.5,            # 吃东西持续多久算异常（秒）
+    "chew_transitions": 4,          # 近 5 秒嘴巴开合切换次数多少算"在嚼"
+    "chew_opens": 3,                # 近 5 秒嘴巴张开次数多少算"在嚼"
     "face_hidden_duration": 3.0,    # 人还在但脸不见持续多久算埋头/转身（秒）
     "leave_duration": 6.0,          # 画面内完全无人持续多久算离座（秒）
     "cooldown": 10.0,               # 同类行为结束后多久内不重复发提醒（秒）
@@ -135,11 +138,12 @@ def analyze_face(pts, w, h):
 
 
 def hand_features(hand_lms_list, bbox, w, h):
-    """分析离人脸最近的一只手，返回 (near, overlap, wrist)。
+    """分析离人脸最近的一只手，返回 (near, overlap, wrist, hand_mouth)。
 
     - near: 手是否靠近人脸（在脸周围区域）
     - overlap: 手部框与人脸框的重叠比例（手面积占比，越大越像"贴着下巴/脸颊"）
     - wrist: 手腕位置（像素坐标），用于判断手是否在动
+    - hand_mouth: 手是否伸到嘴巴附近（吃东西/擦嘴的关键信号）
     """
     fx, fy, fbw, fbh = bbox
     fcx, fcy = fx + fbw / 2.0, fy + fbh / 2.0
@@ -154,7 +158,7 @@ def hand_features(hand_lms_list, bbox, w, h):
             best_d = d
             best = (hl, xs, ys)
     if best is None:
-        return False, 0.0, None
+        return False, 0.0, None, False
     hl, xs, ys = best
     x0, x1 = fx - 0.4 * fbw, fx + 1.4 * fbw
     y0, y1 = fy - 0.6 * fbh, fy + 1.5 * fbh
@@ -167,7 +171,12 @@ def hand_features(hand_lms_list, bbox, w, h):
     harea = max((hx1 - hx0) * (hy1 - hy0), 1e-6)
     overlap = inter / harea
     wrist = (xs[0], ys[0])
-    return near, overlap, wrist
+    # 嘴巴区域（脸下半部分中央）：手伸到这里算"手到嘴边"
+    mx0, mx1 = fx + 0.15 * fbw, fx + 0.85 * fbw
+    my0, my1 = fy + 0.55 * fbh, fy + 1.15 * fbh
+    mouth_pts = sum(1 for px, py in zip(xs, ys) if mx0 <= px <= mx1 and my0 <= py <= my1)
+    hand_mouth = mouth_pts >= 3
+    return near, overlap, wrist, hand_mouth
 
 
 def _faces_close(a, b, ratio):
@@ -242,7 +251,7 @@ class FaceTracker:
     def __init__(self, fid):
         self.fid = fid
         self.cond_since = {}             # 各条件开始时间（时间基准判定）
-        self.mouth_hist = deque()        # (ts, bool) 最近约 3 秒嘴巴开合
+        self.mouth_hist = deque()        # (ts, bool) 最近约 5 秒嘴巴开合
         self.pitch_hist = deque()        # (ts, pitch) 最近约 5 秒俯仰
         self.wrist_hist = deque()        # (ts, (x, y)) 最近约 1 秒手腕位置
         self.last_bbox = None
@@ -337,6 +346,7 @@ class FaceTracker:
         else:
             self.support_since = None
 
+        # ---- 吃东西：手到嘴边 + 嘴巴规律张合（咀嚼） ----
         conds = {
             "look_left": yaw < self.yaw_base - th["yaw_threshold"],
             "look_right": yaw > self.yaw_base + th["yaw_threshold"],
@@ -355,10 +365,31 @@ class FaceTracker:
 
         # ---- 时间窗口统计 ----
         self.mouth_hist.append((ts, conds.get("mouth_open", False)))
-        self._prune(self.mouth_hist, ts, 3.0)
+        self._prune(self.mouth_hist, ts, 5.0)
         mouth_ratio = 0.0
         if len(self.mouth_hist) >= 5:
             mouth_ratio = sum(1 for _t, v in self.mouth_hist if v) / len(self.mouth_hist)
+
+        # 咀嚼：嘴巴有规律地开合（近 5 秒切换次数足够多）
+        chew = False
+        if len(self.mouth_hist) >= 10:
+            vals = [v for _t, v in self.mouth_hist]
+            transitions = sum(1 for i in range(1, len(vals)) if vals[i] != vals[i - 1])
+            opens = sum(1 for v in vals if v)
+            chew = transitions >= th["chew_transitions"] and opens >= th["chew_opens"]
+        eating = det.get("hand_mouth", False) and chew
+        # 偷吃：低着头 + 手在嘴边 + 咀嚼；抬头吃 = 明显吃
+        eating_sneaky = eating and delta >= th["pitch_mild_gap"]
+        eating_obvious = eating and not eating_sneaky
+        if eating:
+            # 吃东西时不再同时报"玩手机"
+            self.cond_since.pop("hand_face", None)
+        for name, active in (("eat_obvious", eating_obvious),
+                             ("eat_sneaky", eating_sneaky)):
+            if active:
+                self.cond_since.setdefault(name, ts)
+            else:
+                self.cond_since.pop(name, None)
 
         # ---- 判定（时间基准：持续足够久才报警） ----
         need = {
@@ -367,6 +398,8 @@ class FaceTracker:
             "look_down_deep": th["deep_down_duration"],
             "hand_face": th["hand_face_duration"],
             "lying": th["lie_duration"],
+            "eat_obvious": th["eat_duration"],
+            "eat_sneaky": th["eat_duration"],
         }
         cand = set()
         for key, dur in need.items():
@@ -495,7 +528,8 @@ class BehaviorEngine:
                     "sleep_duration", "hand_face_duration", "face_hidden_duration",
                     "leave_duration", "cooldown", "hand_touch_ratio",
                     "hand_move_std", "droop_ratio", "multi_dist_ratio", "multi_duration",
-                    "lie_drop_ratio", "lie_duration"):
+                    "lie_drop_ratio", "lie_duration", "eat_duration",
+                    "chew_transitions", "chew_opens"):
             th[key] = float(base.get(key, 2.0))
         return th
 
@@ -633,10 +667,11 @@ class BehaviorEngine:
 
         labels = self._labels()
         for k, det in enumerate(faces):
-            near, overlap, wrist = hand_features(hand_lms, det["bbox"], dw, dh)
+            near, overlap, wrist, hand_mouth = hand_features(hand_lms, det["bbox"], dw, dh)
             det["hand_near"] = near
             det["hand_overlap"] = overlap
             det["hand_wrist"] = wrist
+            det["hand_mouth"] = hand_mouth
             det["multi"] = face_flags[k]
             det["face_cy"] = det["bbox"][1] + det["bbox"][3] / 2.0
             det["face_h"] = det["bbox"][3]
