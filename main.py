@@ -32,6 +32,8 @@ from tkinter import ttk, messagebox, filedialog
 from attendance import Attendance
 from i18n import tr, LANGUAGES
 
+APP_VERSION = "3.0.0"
+
 if getattr(sys, "frozen", False):
     # 打包成 exe 时，配置和日志放在 exe 旁边
     BASE_DIR = os.path.dirname(sys.executable)
@@ -904,7 +906,7 @@ class App:
 
     # ---------------- 界面 ----------------
     def _build_ui(self):
-        self.root.title(self._T("app_title"))
+        self.root.title("%s v%s" % (self._T("app_title"), APP_VERSION))
         main = ttk.Frame(self.root, padding=8)
         main.pack(fill="both", expand=True)
         self.main = main
@@ -1103,7 +1105,7 @@ class App:
             self.video_label.configure(text=self._T("video_placeholder"))
         self.status_var.set(self._T("status_idle") if not self.workers
                             else self.status_var.get())
-        self.root.title(self._T("app_title"))
+        self.root.title("%s v%s" % (self._T("app_title"), APP_VERSION))
         self._refresh_roster() if hasattr(self, "roster_list") else None
 
     # ---------------- 控制 ----------------
@@ -1624,6 +1626,7 @@ def run_video(path, out):
 # ---------------------------------------------------------------- 自检
 def run_selftest():
     ok = True
+    print("Classroom Behavior Monitor v%s" % APP_VERSION)
     try:
         print("cv2:", cv2.__version__)
         rec = cv2.face.LBPHFaceRecognizer_create()
