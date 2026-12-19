@@ -382,38 +382,43 @@ class FaceTracker:
         self.mar_hist.append((ts, det["mar"]))
         self._prune(self.mar_hist, ts, 5.0)
         chew = False
-        if len(self.mar_hist) >= 10 and ts - self.mar_hist[0][0] >= 3.0:
-            marrs = [m for _t, m in self.mar_hist]
-            mean = sum(marrs) / len(marrs)
-            var = sum((m - mean) ** 2 for m in marrs) / len(marrs)
-            std = var ** 0.5
-            crosses = sum(1 for i in range(1, len(marrs))
-                          if (marrs[i - 1] - mean) * (marrs[i] - mean) < 0)
-            chew = th["chew_std_min"] <= std <= th["chew_std_max"] and \
-                crosses >= th["chew_transitions"]
-        if not chew and len(self.pitch_hist) >= 10 and \
-                ts - self.pitch_hist[0][0] >= 3.0:
-            prs = [p for _t, p in self.pitch_hist]
-            pmean = sum(prs) / len(prs)
-            pvar = sum((p - pmean) ** 2 for p in prs) / len(prs)
-            pstd = pvar ** 0.5
-            pcrosses = sum(1 for i in range(1, len(prs))
-                           if (prs[i - 1] - pmean) * (prs[i] - pmean) < 0)
-            chew = th["chew_pitch_min"] <= pstd <= th["chew_pitch_max"] and \
-                pcrosses >= th["chew_transitions"]
-        eating = det.get("hand_mouth", False) and chew
-        # 偷吃：低着头 + 手在嘴边 + 咀嚼；抬头吃 = 明显吃
-        eating_sneaky = eating and delta >= th["pitch_mild_gap"]
-        eating_obvious = eating and not eating_sneaky
-        if eating:
-            # 吃东西时不再同时报"玩手机"
-            self.cond_since.pop("hand_face", None)
-        for name, active in (("eat_obvious", eating_obvious),
-                             ("eat_sneaky", eating_sneaky)):
-            if active:
-                self.cond_since.setdefault(name, ts)
-            else:
-                self.cond_since.pop(name, None)
+        eating = False
+        eating_sneaky = False
+        eating_obvious = False
+        if th.get("eat_enabled", False):
+            chew = False
+            if len(self.mar_hist) >= 10 and ts - self.mar_hist[0][0] >= 3.0:
+                marrs = [m for _t, m in self.mar_hist]
+                mean = sum(marrs) / len(marrs)
+                var = sum((m - mean) ** 2 for m in marrs) / len(marrs)
+                std = var ** 0.5
+                crosses = sum(1 for i in range(1, len(marrs))
+                              if (marrs[i - 1] - mean) * (marrs[i] - mean) < 0)
+                chew = th["chew_std_min"] <= std <= th["chew_std_max"] and \
+                    crosses >= th["chew_transitions"]
+            if not chew and len(self.pitch_hist) >= 10 and \
+                    ts - self.pitch_hist[0][0] >= 3.0:
+                prs = [p for _t, p in self.pitch_hist]
+                pmean = sum(prs) / len(prs)
+                pvar = sum((p - pmean) ** 2 for p in prs) / len(prs)
+                pstd = pvar ** 0.5
+                pcrosses = sum(1 for i in range(1, len(prs))
+                               if (prs[i - 1] - pmean) * (prs[i] - pmean) < 0)
+                chew = th["chew_pitch_min"] <= pstd <= th["chew_pitch_max"] and \
+                    pcrosses >= th["chew_transitions"]
+            eating = det.get("hand_mouth", False) and chew
+            # 偷吃：低着头 + 手在嘴边 + 咀嚼；抬头吃 = 明显吃
+            eating_sneaky = eating and delta >= th["pitch_mild_gap"]
+            eating_obvious = eating and not eating_sneaky
+            if eating:
+                # 吃东西时不再同时报"玩手机"
+                self.cond_since.pop("hand_face", None)
+            for name, active in (("eat_obvious", eating_obvious),
+                                 ("eat_sneaky", eating_sneaky)):
+                if active:
+                    self.cond_since.setdefault(name, ts)
+                else:
+                    self.cond_since.pop(name, None)
 
         # ---- 判定（时间基准：持续足够久才报警） ----
         need = {
@@ -422,9 +427,10 @@ class FaceTracker:
             "look_down_deep": th["deep_down_duration"],
             "hand_face": th["hand_face_duration"],
             "lying": th["lie_duration"],
-            "eat_obvious": th["eat_duration"],
-            "eat_sneaky": th["eat_duration"],
         }
+        if th.get("eat_enabled", False):
+            need["eat_obvious"] = th["eat_duration"]
+            need["eat_sneaky"] = th["eat_duration"]
         cand = set()
         for key, dur in need.items():
             s = self.cond_since.get(key)
@@ -556,6 +562,8 @@ class BehaviorEngine:
                     "chew_transitions", "chew_std_min", "chew_std_max",
                     "chew_pitch_min", "chew_pitch_max"):
             th[key] = float(base.get(key, 2.0))
+        # 吃东西识别：实验功能，默认关闭
+        th["eat_enabled"] = bool(self.cfg.get("eat_detection", False))
         return th
 
     def _labels(self):
