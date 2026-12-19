@@ -1,19 +1,20 @@
 {
   "mode": "exam",
-  "camera": 0,
+  "camera": "_test\\sample_video.mp4",
   "cameras": [
-    "0"
+    "_test\\sample_video.mp4"
   ],
   "language": "zh_CN",
   "detect_width": 1280,
   "hand_width": 640,
   "max_faces": 20,
   "batch_size": 12,
+  "video_frame_skip": 1,
   "sensitivity": 7,
   "rollcall_threshold": 75,
   "sound": true,
   "save_snapshots": true,
-  "log_dir": "logs",
+  "log_dir": "_test\\logs",
   "push": {
     "enabled": false,
     "key": ""
