@@ -32,7 +32,7 @@ from tkinter import ttk, messagebox, filedialog
 from attendance import Attendance
 from i18n import tr, LANGUAGES
 
-APP_VERSION = "3.0.0"
+APP_VERSION = "4.0.0"
 
 if getattr(sys, "frozen", False):
     # 打包成 exe 时，配置和日志放在 exe 旁边
@@ -736,6 +736,7 @@ PARAM_SPECS = [
     ("hand_face_duration", "p_hand_face_duration", 1.0, 10.0, 0.5, "t_hand_face_duration"),
     ("multi_duration", "p_multi_duration", 0.5, 5.0, 0.5, "t_multi_duration"),
     ("lie_duration", "p_lie_duration", 1.0, 10.0, 0.5, "t_lie_duration"),
+    ("eat_duration", "p_eat_duration", 1.0, 10.0, 0.5, "t_eat_duration"),
     ("face_hidden_duration", "p_face_hidden_duration", 1.0, 10.0, 0.5, "t_face_hidden_duration"),
     ("leave_duration", "p_leave_duration", 3.0, 30.0, 1.0, "t_leave_duration"),
     ("cooldown", "p_cooldown", 0.0, 60.0, 1.0, "t_cooldown"),
@@ -748,6 +749,7 @@ DEFAULT_PARAM_VALUES = {
     "lie_drop_ratio": 1.3, "droop_ratio": 0.35, "look_duration": 2.0,
     "deep_down_duration": 2.5, "sleep_duration": 4.0, "hand_face_duration": 2.0,
     "multi_duration": 1.5, "lie_duration": 2.5, "face_hidden_duration": 3.0,
+    "eat_duration": 2.5,
     "leave_duration": 6.0, "cooldown": 10.0,
 }
 
