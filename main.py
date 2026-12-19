@@ -32,7 +32,7 @@ from tkinter import ttk, messagebox, filedialog
 from attendance import Attendance
 from i18n import tr, LANGUAGES
 
-APP_VERSION = "4.1.0"
+APP_VERSION = "4.2.0"
 
 if getattr(sys, "frozen", False):
     # 打包成 exe 时，配置和日志放在 exe 旁边
@@ -952,6 +952,13 @@ class SettingsDialog:
                     width=8, command=self._on_vs).pack(side="left", padx=6)
         ttk.Label(tab, style="Muted.TLabel", wraplength=600, justify="left",
                   text=tr(self.cfg, "set_vskip_tip")).pack(anchor="w", padx=8)
+        # 吃东西识别（实验功能，默认关闭）
+        self.eat_var = tk.BooleanVar(value=bool(self.cfg.get("eat_detection", False)))
+        chk = ttk.Checkbutton(tab, text=tr(self.cfg, "set_eat"),
+                              variable=self.eat_var, command=self._on_eat)
+        chk.pack(anchor="w", padx=8, pady=(6, 0))
+        ttk.Label(tab, style="Muted.TLabel", wraplength=600, justify="left",
+                  text=tr(self.cfg, "set_eat_tip")).pack(anchor="w", padx=8)
         # 截图文件夹
         row3 = ttk.Frame(tab)
         row3.pack(fill="x", padx=8, pady=10)
@@ -1008,6 +1015,10 @@ class SettingsDialog:
         except Exception:
             pass
 
+    def _on_eat(self):
+        self.cfg["eat_detection"] = bool(self.eat_var.get())
+        save_config(self.cfg)
+
     def _browse_log(self):
         path = filedialog.askdirectory(title=tr(self.cfg, "set_log"))
         if path:
@@ -1031,6 +1042,7 @@ class SettingsDialog:
         self.cfg["max_faces"] = 20
         self.cfg["batch_size"] = 12
         self.cfg["video_frame_skip"] = 1
+        self.cfg["eat_detection"] = False
         self.cfg["log_dir"] = "logs"
         save_config(self.cfg)
         for key, var in self.vars.items():
@@ -1042,6 +1054,7 @@ class SettingsDialog:
         self.mf_var.set(20)
         self.bs_var.set(12)
         self.vs_var.set(1)
+        self.eat_var.set(False)
         self.log_var.set("logs")
         if self.on_change:
             self.on_change()
