@@ -9,7 +9,7 @@
 
 ## 下载
 
-- **免安装版（Windows，开箱即用）**：[ClassMonitor_v1.1.1_windows_portable.zip](https://github.com/joey20120711-source/classroom-monitor-system/releases/download/v1.1.1/ClassMonitor_v1.1.1_windows_portable.zip) 解压后双击 `启动课堂监测.bat` 即可运行；
+- **免安装版（Windows，开箱即用）**：[ClassMonitor_v3.0.0_windows_portable.zip](https://github.com/joey20120711-source/classroom-monitor-system/releases/download/v3.0.0/ClassMonitor_v3.0.0_windows_portable.zip) 解压后双击 `启动课堂监测.bat` 即可运行；
 - **源码版**：本仓库 Code → Download ZIP（或 git clone），装好 Python 后双击 `run.bat`。
 
 - 👥 支持最多 60 人同画面（分批轮流分析，防卡机）
