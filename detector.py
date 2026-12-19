@@ -94,8 +94,8 @@ DEFAULT_THRESHOLDS = {
     "lie_drop_ratio": 1.3,          # 脸位置比平时低几倍脸高算"趴桌"
     "lie_duration": 2.5,            # 趴桌持续多久算睡觉（秒）
     "eat_duration": 2.5,            # 吃东西持续多久算异常（秒）
-    "chew_transitions": 4,          # 近 5 秒嘴巴开合切换次数多少算"在嚼"
-    "chew_opens": 3,                # 近 5 秒嘴巴张开次数多少算"在嚼"
+    "chew_transitions": 3,          # 近 5 秒嘴巴张合幅度越过中线的次数多少算"在嚼"
+    "chew_std_min": 0.05,           # 近 5 秒嘴巴张合幅度的波动下限（真实咀嚼幅度很小）
     "face_hidden_duration": 3.0,    # 人还在但脸不见持续多久算埋头/转身（秒）
     "leave_duration": 6.0,          # 画面内完全无人持续多久算离座（秒）
     "cooldown": 10.0,               # 同类行为结束后多久内不重复发提醒（秒）
@@ -171,11 +171,13 @@ def hand_features(hand_lms_list, bbox, w, h):
     harea = max((hx1 - hx0) * (hy1 - hy0), 1e-6)
     overlap = inter / harea
     wrist = (xs[0], ys[0])
-    # 嘴巴区域（脸下半部分中央）：手伸到这里算"手到嘴边"
-    mx0, mx1 = fx + 0.15 * fbw, fx + 0.85 * fbw
-    my0, my1 = fy + 0.55 * fbh, fy + 1.15 * fbh
+    # 嘴巴区域（脸下半部分）：手伸到这里算"手到嘴边"。
+    # 放宽范围 + 手腕也在区域内也算（握拳拿食物时手部关键点少）。
+    mx0, mx1 = fx + 0.10 * fbw, fx + 0.90 * fbw
+    my0, my1 = fy + 0.45 * fbh, fy + 1.35 * fbh
     mouth_pts = sum(1 for px, py in zip(xs, ys) if mx0 <= px <= mx1 and my0 <= py <= my1)
-    hand_mouth = mouth_pts >= 3
+    wrist_in = mx0 <= wrist[0] <= mx1 and my0 <= wrist[1] <= my1
+    hand_mouth = mouth_pts >= 2 or (wrist_in and mouth_pts >= 1)
     return near, overlap, wrist, hand_mouth
 
 
@@ -252,6 +254,7 @@ class FaceTracker:
         self.fid = fid
         self.cond_since = {}             # 各条件开始时间（时间基准判定）
         self.mouth_hist = deque()        # (ts, bool) 最近约 5 秒嘴巴开合
+        self.mar_hist = deque()          # (ts, mar) 最近约 5 秒嘴巴张合幅度（咀嚼判定）
         self.pitch_hist = deque()        # (ts, pitch) 最近约 5 秒俯仰
         self.wrist_hist = deque()        # (ts, (x, y)) 最近约 1 秒手腕位置
         self.last_bbox = None
@@ -370,13 +373,19 @@ class FaceTracker:
         if len(self.mouth_hist) >= 5:
             mouth_ratio = sum(1 for _t, v in self.mouth_hist if v) / len(self.mouth_hist)
 
-        # 咀嚼：嘴巴有规律地开合（近 5 秒切换次数足够多）
+        # 咀嚼：真实咀嚼的嘴巴张合幅度很小，用"幅度的规律波动"判断
+        # （近 5 秒嘴巴张合幅度：波动够大 + 反复越过中线 = 在嚼）
+        self.mar_hist.append((ts, det["mar"]))
+        self._prune(self.mar_hist, ts, 5.0)
         chew = False
-        if len(self.mouth_hist) >= 10:
-            vals = [v for _t, v in self.mouth_hist]
-            transitions = sum(1 for i in range(1, len(vals)) if vals[i] != vals[i - 1])
-            opens = sum(1 for v in vals if v)
-            chew = transitions >= th["chew_transitions"] and opens >= th["chew_opens"]
+        if len(self.mar_hist) >= 10 and ts - self.mar_hist[0][0] >= 3.0:
+            marrs = [m for _t, m in self.mar_hist]
+            mean = sum(marrs) / len(marrs)
+            var = sum((m - mean) ** 2 for m in marrs) / len(marrs)
+            std = var ** 0.5
+            crosses = sum(1 for i in range(1, len(marrs))
+                          if (marrs[i - 1] - mean) * (marrs[i] - mean) < 0)
+            chew = std >= th["chew_std_min"] and crosses >= th["chew_transitions"]
         eating = det.get("hand_mouth", False) and chew
         # 偷吃：低着头 + 手在嘴边 + 咀嚼；抬头吃 = 明显吃
         eating_sneaky = eating and delta >= th["pitch_mild_gap"]
@@ -529,7 +538,7 @@ class BehaviorEngine:
                     "leave_duration", "cooldown", "hand_touch_ratio",
                     "hand_move_std", "droop_ratio", "multi_dist_ratio", "multi_duration",
                     "lie_drop_ratio", "lie_duration", "eat_duration",
-                    "chew_transitions", "chew_opens"):
+                    "chew_transitions", "chew_std_min"):
             th[key] = float(base.get(key, 2.0))
         return th
 
