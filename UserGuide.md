@@ -33,7 +33,7 @@ head-down while reading/writing, closing eyes while sitting upright.
 
 ## 2. Installation
 
-- **Portable (recommended):** download `ClassMonitor_v1.1.0_windows_portable.zip` from
+- **Portable (recommended):** download `ClassMonitor_v1.0.0_windows_portable.zip` from
   the [Releases page](https://github.com/joey20120711-source/classroom-monitor-system/releases),
   unzip, double-click `启动课堂监测.bat` (or run `ClassMonitor.exe`).
 - **From source:** install Python 3.10–3.12 (check "Add Python to PATH"), then run `run.bat`
@@ -103,7 +103,22 @@ Enter several sources separated by commas in the camera field, e.g.:
 All feeds are analyzed simultaneously and shown in a grid, and every log/report entry
 is tagged with its camera number (CAM1, CAM2, …).
 
-## 9. Command line
+## 9. Offline video analysis
+
+Don't want to watch live? Analyze a recorded video instead:
+
+1. Click **📁 Analyze a video file** next to the camera field and pick a video
+   (mp4/avi/mov/mkv; multiple files can be comma-separated or mixed with cameras);
+2. Choose a mode (Exam/Class), click **▶ Start**;
+3. The video is analyzed frame by frame; the view shows annotated progress and the
+   log reports "Analyzed N frames (xx%)" every 5 seconds;
+4. When the video ends the session **finishes automatically** and generates the same
+   outputs as live monitoring: Word behavior report (with **video timestamps**),
+   snapshots + face crops (logs\snapshots), and the CSV record (logs\record_*.csv);
+5. Speed depends on the PC; raise "Video frame step" in Settings to go faster
+   (e.g. 2 = analyze every other frame, twice as fast but very brief behaviors may be missed).
+
+## 10. Command line
 
 ```bat
 python main.py                       GUI
@@ -112,7 +127,7 @@ python main.py --video clip.mp4      detect a video, output annotated copy
 python main.py --selftest            component self-check
 ```
 
-## 10. FAQ
+## 11. FAQ
 
 | Problem | Solution |
 | --- | --- |
@@ -124,7 +139,7 @@ python main.py --selftest            component self-check
 | Many people = lag | Batching (faces per frame) keeps it smooth; faces smaller than ~50 px cannot be analyzed reliably |
 | Push not received | Check SendKey/webhook; school network must reach the internet |
 
-## 11. Important
+## 12. Important
 
 1. Get school approval and inform students before use;
 2. Results are for reference only — confirm with a human teacher;
