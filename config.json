@@ -1,6 +1,10 @@
 {
   "mode": "exam",
   "camera": 0,
+  "cameras": [
+    "0"
+  ],
+  "language": "zh_CN",
   "detect_width": 1280,
   "hand_width": 640,
   "max_faces": 20,
