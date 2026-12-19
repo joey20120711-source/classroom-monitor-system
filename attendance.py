@@ -24,6 +24,8 @@ import time
 import cv2
 import numpy as np
 
+from i18n import tr
+
 # 与 main.py 保持一致的基目录（打包后指向 exe 所在目录）
 if getattr(sys, "frozen", False):
     BASE_DIR = os.path.dirname(sys.executable)
@@ -319,7 +321,7 @@ class Attendance:
         try:
             with open(path, "w", encoding="utf-8-sig", newline="") as f:
                 w = csv.writer(f)
-                w.writerow(["姓名", "签到时间"])
+                w.writerow([tr(self.cfg, "csv_name"), tr(self.cfg, "csv_time")])
                 for name, t in sorted(items, key=lambda kv: kv[1]):
                     w.writerow([name, t])
             return path
