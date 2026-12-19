@@ -1,0 +1,50 @@
+{
+  "mode": "exam",
+  "camera": 0,
+  "detect_width": 1280,
+  "hand_width": 640,
+  "max_faces": 20,
+  "batch_size": 12,
+  "sensitivity": 7,
+  "rollcall_threshold": 75,
+  "sound": true,
+  "save_snapshots": true,
+  "log_dir": "logs",
+  "push": {
+    "enabled": false,
+    "key": ""
+  },
+  "thresholds": {
+    "yaw_threshold": 0.22,
+    "pitch_mild_gap": 0.1,
+    "pitch_deep_gap": 0.2,
+    "pitch_deep_abs": 0.3,
+    "ear_threshold": 0.2,
+    "mar_threshold": 0.5,
+    "look_duration": 2.0,
+    "deep_down_duration": 2.5,
+    "sleep_duration": 4.0,
+    "droop_ratio": 0.35,
+    "hand_touch_ratio": 0.15,
+    "hand_move_std": 0.04,
+    "hand_face_duration": 2.0,
+    "multi_dist_ratio": 2.2,
+    "multi_duration": 1.5,
+    "lie_drop_ratio": 1.3,
+    "lie_duration": 2.5,
+    "face_hidden_duration": 3.0,
+    "leave_duration": 6.0,
+    "cooldown": 10.0
+  },
+  "modes": {
+    "exam": {},
+    "class": {
+      "yaw_threshold": 0.28,
+      "pitch_mild_gap": 0.12,
+      "pitch_deep_gap": 0.22,
+      "look_duration": 3.0,
+      "deep_down_duration": 3.0,
+      "sleep_duration": 5.0
+    }
+  }
+}
