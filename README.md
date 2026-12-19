@@ -6,6 +6,12 @@
 - 🟥 红框 = 异常并写明具体行为
 - 🎓 支持**点名（人脸签到）**、**异常截图裁剪**、**Word 异常行为报告**、**手机推送（Server酱/钉钉/企业微信）**
 - 📹 支持本地摄像头、萤石/海康等 **RTSP 网络摄像头**（断线自动重连）
+
+## 下载
+
+- **免安装版（Windows，开箱即用）**：[ClassMonitor_v1.0.0_windows_portable.zip](https://github.com/joey20120711-source/classroom-monitor-system/releases/download/v1.0.0/ClassMonitor_v1.0.0_windows_portable.zip) 解压后双击 `启动课堂监测.bat` 即可运行；
+- **源码版**：本仓库 Code → Download ZIP（或 git clone），装好 Python 后双击 `run.bat`。
+
 - 👥 支持最多 60 人同画面（分批轮流分析，防卡机）
 
 ## 功能一览
