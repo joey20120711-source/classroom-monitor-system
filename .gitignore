@@ -1,0 +1,18 @@
+# 运行生成的文件
+logs/
+faces/
+roster.csv
+*.log
+__pycache__/
+*.pyc
+
+# 开发/构建产物
+build/
+dist/
+vendor/
+buildenv/
+*.spec
+_tmp/
+_test/
+_pipfix.py
+*.whl
