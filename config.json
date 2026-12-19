@@ -6,6 +6,7 @@
   ],
   "language": "zh_CN",
   "theme": "dark",
+  "eat_detection": false,
   "detect_width": 1280,
   "hand_width": 640,
   "max_faces": 20,
