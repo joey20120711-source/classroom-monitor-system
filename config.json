@@ -1,10 +1,11 @@
 {
   "mode": "exam",
-  "camera": "_test\\sample_video.mp4",
+  "camera": 0,
   "cameras": [
-    "_test\\sample_video.mp4"
+    "0"
   ],
   "language": "zh_CN",
+  "theme": "dark",
   "detect_width": 1280,
   "hand_width": 640,
   "max_faces": 20,
@@ -40,6 +41,9 @@
     "eat_duration": 2.5,
     "chew_transitions": 3,
     "chew_std_min": 0.05,
+    "chew_std_max": 0.15,
+    "chew_pitch_min": 0.008,
+    "chew_pitch_max": 0.05,
     "face_hidden_duration": 3.0,
     "leave_duration": 6.0,
     "cooldown": 10.0
