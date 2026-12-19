@@ -1,10 +1,11 @@
 # -*- coding: utf-8 -*-
-"""课堂状态智能监测系统 —— 主程序。
+"""课堂状态智能监测系统 —— 主程序（支持多机位联合监控与简中/繁中/英文界面）。
 
 用法:
   python main.py                             打开图形界面实时监测
   python main.py --image 照片.jpg            检测单张图片并保存结果
   python main.py --video 录像.mp4            检测视频并输出标注后的视频
+  python main.py --selftest                  组件自检
 
 画面说明：绿色框=正常，红色框=异常（框上方写明具体行为）。
 """
@@ -15,6 +16,7 @@ import datetime
 import json
 import os
 import queue
+import re
 import sys
 import threading
 import time
@@ -28,8 +30,8 @@ import tkinter as tk
 from tkinter import ttk, messagebox, filedialog
 
 from attendance import Attendance
+from i18n import tr, LANGUAGES
 
-APP_NAME = "课堂状态智能监测系统"
 if getattr(sys, "frozen", False):
     # 打包成 exe 时，配置和日志放在 exe 旁边
     BASE_DIR = os.path.dirname(sys.executable)
@@ -129,16 +131,16 @@ def draw_frame(frame_bgr, res, cfg):
         if det.get("enrolling"):
             color = (66, 133, 244)
             name, cnt, total = det["enrolling"]
-            lines = ["录入中：%s  %d/%d" % (name, cnt, total)]
+            lines = [tr(cfg, "enrolling", name, cnt, total)]
         elif det.get("show_name"):
             color = (46, 200, 74)
-            lines = ["%s ✓ 已签到" % det["show_name"]]
+            lines = [tr(cfg, "checked_in", det["show_name"])]
         elif det["ok"]:
             color = (46, 200, 74)
-            lines = [det.get("info") or "正常"]
+            lines = [det.get("info") or tr(cfg, "normal")]
         else:
             color = (235, 45, 45)
-            lines = det["labels"] or ["异常"]
+            lines = det["labels"] or [tr(cfg, "normal")]
         draw.rectangle([x, y, x + bw, y + bh], outline=color, width=lw)
         font = get_font(max(12, int(bh * 0.09)))
         _draw_label(draw, x, y, lines, font, color, w)
@@ -150,8 +152,8 @@ def draw_frame(frame_bgr, res, cfg):
         _draw_label(draw, w // 2, 12, [g], font, color, w)
 
     # 左上角显示模式与时间
-    mode_txt = {"exam": "考试模式", "class": "上课模式",
-                "rollcall": "点名模式"}.get(cfg.get("mode", "exam"), "考试模式")
+    mode_txt = {"exam": tr(cfg, "mode_exam"), "class": tr(cfg, "mode_class"),
+                "rollcall": tr(cfg, "mode_rollcall")}.get(cfg.get("mode", "exam"), "")
     info = "%s  %s" % (mode_txt, datetime.datetime.now().strftime("%Y-%m-%d %H:%M:%S"))
     font = get_font(max(12, int(h * 0.03)))
     _draw_label(draw, 0, 0, [info], font, (255, 255, 255), w)
@@ -168,8 +170,34 @@ def safe_name(text):
     return text[:24] or "异常"
 
 
+def compose_grid(frames, cfg):
+    """把多个机位的画面拼成网格（多机位联合监控显示）。frames: {idx: pil}"""
+    items = sorted(frames.items())
+    n = len(items)
+    cols = 2 if n > 1 else 1
+    rows = (n + cols - 1) // cols
+    cell_w, cell_h = 640, 360
+    canvas = Image.new("RGB", (cell_w * cols, cell_h * rows), (16, 20, 24))
+    draw = ImageDraw.Draw(canvas)
+    font = get_font(18)
+    for k, (idx, pil) in enumerate(items):
+        r, c = k // cols, k % cols
+        try:
+            img = pil.resize((cell_w, cell_h), Image.LANCZOS)
+        except Exception:
+            img = Image.new("RGB", (cell_w, cell_h), (16, 20, 24))
+        canvas.paste(img, (c * cell_w, r * cell_h))
+        label = tr(cfg, "cam_label", idx + 1)
+        draw.rectangle([c * cell_w, r * cell_h,
+                        c * cell_w + len(label) * 13 + 16, r * cell_h + 30],
+                       fill=(0, 0, 0))
+        draw.text((c * cell_w + 6, r * cell_h + 6), label, font=font,
+                  fill=(255, 255, 255))
+    return canvas
+
+
 # ---------------------------------------------------------------- 异常截图与裁剪
-def save_snapshots_and_crops(pil, res, cfg, out_q):
+def save_snapshots_and_crops(pil, res, cfg, out_q, cam_index=0):
     """保存异常瞬间的整幅截图，并把异常人物区域单独裁剪出来保存。"""
     snap_dir = snapshots_dir_path(cfg)
     crop_dir = os.path.join(snap_dir, "crops")
@@ -178,10 +206,13 @@ def save_snapshots_and_crops(pil, res, cfg, out_q):
     except Exception:
         return
     stamp = datetime.datetime.now().strftime("%Y%m%d_%H%M%S")
+    cam_tag = safe_name(res.get("cam_label") or "")
     for ev in res["events"]:
         if ev.get("event") != "start":
             continue
-        name = "%s_%s.jpg" % (stamp, safe_name(ev["label"]))
+        label = ev["label"]
+        name = "%s_%s_%s.jpg" % (cam_tag, stamp, safe_name(label)) if cam_tag else \
+            "%s_%s.jpg" % (stamp, safe_name(label))
         full_path = os.path.join(snap_dir, name)
         try:
             pil.save(full_path, quality=90)
@@ -197,59 +228,68 @@ def save_snapshots_and_crops(pil, res, cfg, out_q):
                 box = (max(0, int(x - mx)), max(0, int(y - my)),
                        min(pil.width, int(x + bw + mx)), min(pil.height, int(y + bh + my)))
                 try:
-                    crop_path = os.path.join(crop_dir, "%s_crop_%s.jpg" % (stamp, safe_name(ev["label"])))
+                    crop_path = os.path.join(crop_dir, "%s_%s_crop_%s.jpg" % (
+                        cam_tag, stamp, safe_name(label)) if cam_tag else
+                        "%s_crop_%s.jpg" % (stamp, safe_name(label)))
                     pil.crop(box).save(crop_path, quality=90)
                 except Exception:
                     crop_path = None
         if out_q is not None:
             # 截图消息：裁剪图优先，没有裁剪图时用整幅截图（离座/靠拢等全局异常）
-            out_q.put(("snap", crop_path, full_path, ev["label"], ev.get("ts"), fid))
+            out_q.put(("snap", cam_index, crop_path, full_path, label,
+                       ev.get("ts"), fid))
 
 
 # ---------------------------------------------------------------- 截图与异常记录的挂接
-def attach_snap_to_row(label, fid, path, open_rows, pending):
+def attach_snap_to_row(cam_index, label, fid, path, open_rows, pending):
     """把截图路径挂到对应的"进行中"异常记录上；记录还没创建时先放进 pending 队列。"""
     if not path:
         return pending
     key = None
+    suffix = "|%s" % fid
     for k, row in open_rows.items():
         if row["label"] == label and row["crop"] is None and \
-                (fid == 0 or k.endswith("|%s" % fid)):
+                row.get("cam_index", 0) == cam_index and \
+                (fid == 0 or k.endswith(suffix)):
             key = k
             break
     if key is None:
         for k, row in open_rows.items():
-            if row["label"] == label and row["crop"] is None:
+            if row["label"] == label and row["crop"] is None and \
+                    row.get("cam_index", 0) == cam_index:
                 key = k
                 break
     if key is not None:
         open_rows[key]["crop"] = path
     else:
-        pending.append((label, fid, path))
-        if len(pending) > 30:
-            del pending[:len(pending) - 30]
+        pending.append((cam_index, label, fid, path))
+        if len(pending) > 60:
+            del pending[:len(pending) - 60]
     return pending
 
 
 def flush_pending_snaps(open_rows, pending):
     """异常开始事件处理完后，把之前排队等待的截图挂到新创建的记录上。"""
     still = []
-    for label, fid, path in pending:
+    for cam_index, label, fid, path in pending:
         key = None
+        suffix = "|%s" % fid
         for k, row in open_rows.items():
             if row["label"] == label and row["crop"] is None and \
-                    (fid == 0 or k.endswith("|%s" % fid)):
+                    row.get("cam_index", 0) == cam_index and \
+                    (fid == 0 or k.endswith(suffix)):
                 key = k
                 break
         if key is None:
             for k, row in open_rows.items():
-                if row["label"] == label and row["crop"] is None:
+                if row["label"] == label and row["crop"] is None and \
+                        row.get("cam_index", 0) == cam_index:
                     key = k
                     break
         if key is not None:
             open_rows[key]["crop"] = path
         else:
-            still.append((label, fid, path))
+            still.append((cam_index, label, fid, path))
     return still
 
 
@@ -262,60 +302,67 @@ def generate_report_docx(rows, cfg):
     except Exception:
         return None
     stamp = datetime.datetime.now().strftime("%Y%m%d_%H%M%S")
-    mode = "考试模式（严格）" if cfg.get("mode", "exam") == "exam" else "上课模式"
+    mode = {"exam": tr(cfg, "mode_exam"), "class": tr(cfg, "mode_class"),
+            "rollcall": tr(cfg, "mode_rollcall")}.get(cfg.get("mode", "exam"), "")
     data = []
     for r in rows:
         dur = r.get("dur") or ""
-        if dur == "进行中":
-            dur = "监测结束时仍在持续"
-        data.append((r.get("time", ""), r.get("label", ""), dur, r.get("crop")))
+        if dur == "进行中" or dur == "in progress":
+            dur = tr(cfg, "rep_ongoing")
+        data.append((r.get("time", ""), r.get("cam", ""), r.get("label", ""),
+                     dur, r.get("crop")))
     try:
         import docx
-        from docx.shared import Cm, Pt
-        from docx.enum.text import WD_ALIGN_PARAGRAPH
+        from docx.shared import Cm
         doc = docx.Document()
-        doc.add_heading("异常行为监测报告", 0)
+        doc.add_heading(tr(cfg, "rep_title"), 0)
         p = doc.add_paragraph()
-        p.add_run("监测模式：%s    记录条数：%d" % (mode, len(data))).bold = True
+        p.add_run(tr(cfg, "rep_mode", mode, len(data))).bold = True
         if data:
-            p.add_run("\n时间范围：%s ~ %s" % (data[0][0], data[-1][0]))
+            p.add_run(tr(cfg, "rep_range", data[0][0], data[-1][0]))
         from collections import Counter
-        cnt = Counter(d[1] for d in data)
-        doc.add_heading("一、行为统计", level=1)
+        cnt = Counter(d[2] for d in data)
+        doc.add_heading(tr(cfg, "rep_stat"), level=1)
         for label, n in sorted(cnt.items(), key=lambda kv: -kv[1]):
-            doc.add_paragraph("%s：%d 次" % (label, n), style="List Bullet")
-        doc.add_heading("二、异常明细", level=1)
-        table = doc.add_table(rows=1, cols=4)
+            doc.add_paragraph("%s：%d" % (label, n), style="List Bullet")
+        doc.add_heading(tr(cfg, "rep_detail"), level=1)
+        table = doc.add_table(rows=1, cols=5)
         table.style = "Table Grid"
         hdr = table.rows[0].cells
-        for i, t in enumerate(["时间", "异常行为", "持续时长", "画面截图"]):
+        for i, t in enumerate([tr(cfg, "rep_col_time"), tr(cfg, "cam_label", 0).replace("1", ""),
+                               tr(cfg, "rep_col_behavior"), tr(cfg, "rep_col_duration"),
+                               tr(cfg, "rep_col_snap")]):
             hdr[i].paragraphs[0].add_run(t).bold = True
-        for t, label, dur, crop in data:
+        for t, cam, label, dur, crop in data:
             cells = table.add_row().cells
             cells[0].text = t
-            cells[1].text = label
-            cells[2].text = dur
+            cells[1].text = cam
+            cells[2].text = label
+            cells[3].text = dur
             if crop and os.path.exists(crop):
                 try:
-                    cells[3].paragraphs[0].add_run().add_picture(crop, width=Cm(4.5))
+                    cells[4].paragraphs[0].add_run().add_picture(crop, width=Cm(4.0))
                 except Exception:
-                    cells[3].text = "（截图见 logs\\snapshots）"
+                    cells[4].text = tr(cfg, "rep_crop_fallback")
             else:
-                cells[3].text = "（无截图）"
-        path = os.path.join(log_dir, "异常行为报告_%s.docx" % stamp)
+                cells[4].text = tr(cfg, "rep_no_crop")
+        path = os.path.join(log_dir, "behavior_report_%s.docx" % stamp)
         doc.save(path)
         return path
     except Exception:
         # 回退：Markdown 报告
-        path = os.path.join(log_dir, "异常行为报告_%s.md" % stamp)
+        path = os.path.join(log_dir, "behavior_report_%s.md" % stamp)
         try:
             with open(path, "w", encoding="utf-8") as f:
-                f.write("# 异常行为监测报告\n\n")
-                f.write("- 监测模式：%s\n- 记录条数：%d\n\n" % (mode, len(data)))
-                f.write("| 时间 | 异常行为 | 持续时长 |\n| --- | --- | --- |\n")
-                for t, label, dur, _ in data:
-                    f.write("| %s | %s | %s |\n" % (t, label, dur))
-                f.write("\n> 截图见 logs/snapshots 文件夹\n")
+                f.write("# %s\n\n" % tr(cfg, "rep_title"))
+                f.write("- %s\n- %s: %d\n\n" % (
+                    tr(cfg, "rep_mode", mode, len(data)),
+                    tr(cfg, "rep_col_duration"), len(data)))
+                f.write("| %s | %s | %s | %s |\n| --- | --- | --- | --- |\n" % (
+                    tr(cfg, "rep_col_time"), tr(cfg, "cam_label", 0).replace("1", ""),
+                    tr(cfg, "rep_col_behavior"), tr(cfg, "rep_col_duration")))
+                for t, cam, label, dur, _ in data:
+                    f.write("| %s | %s | %s | %s |\n" % (t, cam, label, dur))
         except Exception:
             return None
         return path
@@ -348,7 +395,7 @@ class PushWorker(threading.Thread):
                 self.hour_start = now
                 self.hour_count = 0
             if self.hour_count >= 30:
-                self.out_q.put(("status", "手机推送已达每小时上限（30 条），暂停推送。"))
+                self.out_q.put(("status", "", tr(self.cfg, "log_push_limit")))
                 continue
             if now - self.last_send < 30:
                 continue
@@ -356,16 +403,16 @@ class PushWorker(threading.Thread):
             self.last_send = now
             try:
                 self._do_send(text)
-                self.out_q.put(("status", "已向老师手机推送异常提醒。"))
+                self.out_q.put(("status", "", tr(self.cfg, "log_push_sent")))
             except Exception as exc:
-                self.out_q.put(("status", "手机推送失败：%s" % exc))
+                self.out_q.put(("status", "", tr(self.cfg, "log_push_failed", exc)))
 
     def _do_send(self, text):
         push = self.cfg.get("push") or {}
         key = (push.get("key") or "").strip()
         if not key:
-            raise RuntimeError("未配置推送 Key（界面上填写 Server酱 Key 或机器人地址）")
-        title = "课堂监测提醒"
+            raise RuntimeError(tr(self.cfg, "msg_no_record"))
+        title = tr(self.cfg, "push_title")
         if key.lower().startswith("http"):
             # 钉钉 / 企业微信 群机器人 webhook / 本项目中转服务器
             data = json.dumps({"msgtype": "text",
@@ -390,22 +437,21 @@ class PushWorker(threading.Thread):
 
 # ---------------------------------------------------------------- 摄像头采集线程
 class CameraWorker(threading.Thread):
-    """摄像头采集 + 检测线程（不接触 GUI，结果通过队列传出）。"""
+    """单机位采集 + 检测线程（不接触 GUI，结果通过队列传出）。"""
 
-    def __init__(self, source, cfg, out_q, stop_ev, att=None):
+    def __init__(self, source, cfg, out_q, stop_ev, att=None,
+                 cam_index=0, cam_label=""):
         super().__init__(daemon=True)
         self.source = source
         self.cfg = cfg
         self.out_q = out_q
         self.stop_ev = stop_ev
         self.att = att
+        self.cam_index = cam_index
+        self.cam_label = cam_label
 
     def _open_cap(self):
-        """打开摄像头/网络视频流。
-
-        RTSP（萤石/海康等网络摄像头）走 TCP 传输更稳定、抗丢包，
-        并调小内部缓冲降低画面延迟。
-        """
+        """打开摄像头/网络视频流。RTSP 走 TCP 传输更稳定，并调小缓冲降低延迟。"""
         if isinstance(self.source, str) and self.source.lower().startswith("rtsp"):
             os.environ.setdefault("OPENCV_FFMPEG_CAPTURE_OPTIONS",
                                   "rtsp_transport;tcp|buffer_size;2097152")
@@ -424,11 +470,12 @@ class CameraWorker(threading.Thread):
         try:
             cap = self._open_cap()
             if not cap.isOpened():
-                self.out_q.put(("error", "无法打开摄像头：%s（可修改“摄像头”输入框里的编号再试）" % self.source))
+                self.out_q.put(("error", self.cam_label,
+                                tr(self.cfg, "err_cam_open", self.source)))
                 return
             cap.set(cv2.CAP_PROP_FRAME_WIDTH, 1280)
             cap.set(cv2.CAP_PROP_FRAME_HEIGHT, 720)
-            self.out_q.put(("status", "检测引擎加载完成，正在分析画面…"))
+            self.out_q.put(("status", self.cam_label, tr(self.cfg, "log_engine_loading")))
             engine = BehaviorEngine(self.cfg)
             last = 0.0
             fails = 0
@@ -439,7 +486,8 @@ class CameraWorker(threading.Thread):
                     if fails > 3:
                         # 视频流中断（网络摄像头常见），自动重连
                         fails = 0
-                        self.out_q.put(("status", "视频流中断，正在重连…"))
+                        self.out_q.put(("status", self.cam_label,
+                                        tr(self.cfg, "log_stream_lost")))
                         try:
                             cap.release()
                         except Exception:
@@ -448,11 +496,13 @@ class CameraWorker(threading.Thread):
                             break
                         cap = self._open_cap()
                         if not cap.isOpened():
-                            self.out_q.put(("status", "重连失败，3 秒后再试…"))
+                            self.out_q.put(("status", self.cam_label,
+                                            tr(self.cfg, "log_stream_retry")))
                             if self.stop_ev.wait(3):
                                 break
                             continue
-                        self.out_q.put(("status", "已重新连接摄像头。"))
+                        self.out_q.put(("status", self.cam_label,
+                                        tr(self.cfg, "log_stream_back")))
                         continue
                     continue
                 fails = 0
@@ -461,14 +511,19 @@ class CameraWorker(threading.Thread):
                     continue
                 last = now
                 res = engine.process(frame)
+                res["cam_index"] = self.cam_index
+                res["cam_label"] = self.cam_label
+                for ev in res["events"]:
+                    ev["cam_label"] = self.cam_label
                 if self.cfg.get("mode") == "rollcall":
                     self._rollcall(frame, res)
                 pil = draw_frame(frame, res, self.cfg)
                 if self.cfg.get("save_snapshots", True):
-                    save_snapshots_and_crops(pil, res, self.cfg, self.out_q)
-                self.out_q.put(("frame", pil, res))
+                    save_snapshots_and_crops(pil, res, self.cfg, self.out_q,
+                                             self.cam_index)
+                self.out_q.put(("frame", self.cam_index, pil, res))
         except Exception as exc:
-            self.out_q.put(("error", "运行出错：%s" % exc))
+            self.out_q.put(("error", self.cam_label, tr(self.cfg, "err_runtime", exc)))
         finally:
             if cap is not None:
                 cap.release()
@@ -492,41 +547,41 @@ class CameraWorker(threading.Thread):
                 if got:
                     det["enrolling"] = (got[0], got[1], SAMPLE_COUNT)
                     if got[1] >= SAMPLE_COUNT:
-                        self.out_q.put(("enroll_done", got[0], got[1]))
+                        self.out_q.put(("enroll_done", self.cam_label, got[0], got[1]))
                 continue
             name, conf = self.att.predict(frame, det["bbox"], eyes)
             if name:
                 if self.att.mark(name):
-                    self.out_q.put(("attend", name))
+                    self.out_q.put(("attend", self.cam_label, name))
                 det["show_name"] = name
             else:
                 det["ok"] = False
-                det["labels"] = ["未登记(需先录入人脸)"]
+                det["labels"] = [tr(self.cfg, "unknown_person")]
 
 
 # ---------------------------------------------------------------- 设置窗口
 PARAM_SPECS = [
-    # (key, 名称, 最小值, 最大值, 分辨率, 说明)
-    ("yaw_threshold", "转头判定幅度", 0.10, 0.50, 0.01, "头转多少算张望，越小越敏感"),
-    ("pitch_mild_gap", "轻度低头幅度", 0.05, 0.25, 0.01, "看卷子/书写（绿色提示，不报警）"),
-    ("pitch_deep_gap", "深度低头幅度", 0.10, 0.40, 0.01, "疑似看桌下（红框报警）"),
-    ("pitch_deep_abs", "深度低头绝对下限", 0.20, 0.50, 0.01, "低到什么程度才认定，越小越严格"),
-    ("ear_threshold", "闭眼判定阈值", 0.10, 0.30, 0.01, "眼睛闭合程度，越小越难触发"),
-    ("mar_threshold", "张嘴判定阈值", 0.30, 0.80, 0.01, "嘴巴张多大算说话"),
-    ("hand_touch_ratio", "手贴脸判定", 0.05, 0.40, 0.01, "手与脸重叠多少算托腮/撑头（不报警）"),
-    ("hand_move_std", "手部移动判定", 0.02, 0.15, 0.01, "手腕移动多少算在动（玩手机依据）"),
-    ("multi_dist_ratio", "两人靠拢距离", 1.0, 4.0, 0.1, "两张脸中心距离小于几倍脸宽算靠拢"),
-    ("lie_drop_ratio", "趴桌判定(脸下降)", 0.8, 2.5, 0.05, "脸比平时低几倍脸高算趴桌睡觉"),
-    ("droop_ratio", "头下垂占比", 0.20, 0.70, 0.05, "近5秒低头时间占比，判断打瞌睡"),
-    ("look_duration", "转头持续时长(秒)", 1.0, 10.0, 0.5, "持续多久才报警"),
-    ("deep_down_duration", "深低头持续时长(秒)", 1.0, 10.0, 0.5, "持续多久才报警"),
-    ("sleep_duration", "闭眼持续时长(秒)", 2.0, 15.0, 0.5, "闭眼+低头持续多久算睡觉"),
-    ("hand_face_duration", "玩手机持续时长(秒)", 1.0, 10.0, 0.5, "持续多久才报警"),
-    ("multi_duration", "靠拢持续时长(秒)", 0.5, 5.0, 0.5, "持续多久才报警"),
-    ("lie_duration", "趴桌持续时长(秒)", 1.0, 10.0, 0.5, "持续多久算睡觉"),
-    ("face_hidden_duration", "埋头判定时长(秒)", 1.0, 10.0, 0.5, "人还在但脸不见多久报警"),
-    ("leave_duration", "离座判定时长(秒)", 3.0, 30.0, 1.0, "画面无人多久算离座"),
-    ("cooldown", "同类行为冷却(秒)", 0.0, 60.0, 1.0, "同行为结束后多久不重复提醒"),
+    # (key, 名称键, 最小值, 最大值, 分辨率, 说明键)
+    ("yaw_threshold", "p_yaw_threshold", 0.10, 0.50, 0.01, "t_yaw_threshold"),
+    ("pitch_mild_gap", "p_pitch_mild_gap", 0.05, 0.25, 0.01, "t_pitch_mild_gap"),
+    ("pitch_deep_gap", "p_pitch_deep_gap", 0.10, 0.40, 0.01, "t_pitch_deep_gap"),
+    ("pitch_deep_abs", "p_pitch_deep_abs", 0.20, 0.50, 0.01, "t_pitch_deep_abs"),
+    ("ear_threshold", "p_ear_threshold", 0.10, 0.30, 0.01, "t_ear_threshold"),
+    ("mar_threshold", "p_mar_threshold", 0.30, 0.80, 0.01, "t_mar_threshold"),
+    ("hand_touch_ratio", "p_hand_touch_ratio", 0.05, 0.40, 0.01, "t_hand_touch_ratio"),
+    ("hand_move_std", "p_hand_move_std", 0.02, 0.15, 0.01, "t_hand_move_std"),
+    ("multi_dist_ratio", "p_multi_dist_ratio", 1.0, 4.0, 0.1, "t_multi_dist_ratio"),
+    ("lie_drop_ratio", "p_lie_drop_ratio", 0.8, 2.5, 0.05, "t_lie_drop_ratio"),
+    ("droop_ratio", "p_droop_ratio", 0.20, 0.70, 0.05, "t_droop_ratio"),
+    ("look_duration", "p_look_duration", 1.0, 10.0, 0.5, "t_look_duration"),
+    ("deep_down_duration", "p_deep_down_duration", 1.0, 10.0, 0.5, "t_deep_down_duration"),
+    ("sleep_duration", "p_sleep_duration", 2.0, 15.0, 0.5, "t_sleep_duration"),
+    ("hand_face_duration", "p_hand_face_duration", 1.0, 10.0, 0.5, "t_hand_face_duration"),
+    ("multi_duration", "p_multi_duration", 0.5, 5.0, 0.5, "t_multi_duration"),
+    ("lie_duration", "p_lie_duration", 1.0, 10.0, 0.5, "t_lie_duration"),
+    ("face_hidden_duration", "p_face_hidden_duration", 1.0, 10.0, 0.5, "t_face_hidden_duration"),
+    ("leave_duration", "p_leave_duration", 3.0, 30.0, 1.0, "t_leave_duration"),
+    ("cooldown", "p_cooldown", 0.0, 60.0, 1.0, "t_cooldown"),
 ]
 
 DEFAULT_PARAM_VALUES = {
@@ -543,34 +598,37 @@ DEFAULT_PARAM_VALUES = {
 class SettingsDialog:
     """参数调节 + 截图存储设置窗口，改动即时生效。"""
 
-    def __init__(self, parent, cfg, mode_var, on_sens_change=None):
+    def __init__(self, parent, cfg, mode_var, on_change=None):
         self.cfg = cfg
         self.mode_var = mode_var
-        self.on_sens_change = on_sens_change
+        self.on_change = on_change
         self.vars = {}
         self.disp = {}
+        self._regs = []
         self.win = tk.Toplevel(parent)
-        self.win.title("设置 - 检测参数与截图存储")
-        self.win.geometry("660x600")
+        self.win.title(tr(cfg, "set_title"))
+        self.win.geometry("680x620")
         self.win.transient(parent)
         try:
             self.win.grab_set()
         except Exception:
             pass
-        nb = ttk.Notebook(self.win)
-        nb.pack(fill="both", expand=True, padx=8, pady=8)
-        self._build_params_tab(nb, "判定幅度", PARAM_SPECS[:10])
-        self._build_params_tab(nb, "持续时长", PARAM_SPECS[10:])
-        self._build_storage_tab(nb)
+        self.nb = ttk.Notebook(self.win)
+        self.nb.pack(fill="both", expand=True, padx=8, pady=8)
+        self._build_params_tab(tr(cfg, "set_tab_amp"), PARAM_SPECS[:11])
+        self._build_params_tab(tr(cfg, "set_tab_dur"), PARAM_SPECS[11:])
+        self._build_storage_tab(tr(cfg, "set_tab_storage"))
         btns = ttk.Frame(self.win)
         btns.pack(fill="x", padx=8, pady=(0, 4))
-        tk.Button(btns, text="恢复默认参数", command=self._reset).pack(side="left")
-        tk.Button(btns, text="关闭", command=self.win.destroy).pack(side="right")
-        ttk.Label(self.win, foreground="#888888", wraplength=620, justify="left",
-                  text="提示：参数改动即时生效（监测中也可以调）；“灵敏度”会整体缩放判定幅度类参数；"
-                       "每个模式（考试/上课）保存自己的一套参数。").pack(fill="x", padx=8, pady=(0, 8))
+        self.btn_reset = tk.Button(btns, text=tr(cfg, "set_btn_reset"), command=self._reset)
+        self.btn_reset.pack(side="left")
+        self.btn_close = tk.Button(btns, text=tr(cfg, "set_btn_close"),
+                                   command=self.win.destroy)
+        self.btn_close.pack(side="right")
+        self.tip_label = ttk.Label(self.win, foreground="#888888", wraplength=640,
+                                   justify="left", text=tr(cfg, "set_tip"))
+        self.tip_label.pack(fill="x", padx=8, pady=(0, 8))
 
-    # ---------- 参数读取/写入 ----------
     def _eff(self, key):
         base = dict(DEFAULT_PARAM_VALUES)
         base.update(self.cfg.get("thresholds") or {})
@@ -591,90 +649,104 @@ class SettingsDialog:
             pass
         self._set_val(key, v)
 
-    def _build_params_tab(self, nb, title, specs):
-        tab = ttk.Frame(nb)
-        nb.add(tab, text=title)
-        for key, label, lo, hi, _res, tip in specs:
+    def _build_params_tab(self, title, specs):
+        tab = ttk.Frame(self.nb)
+        self.nb.add(tab, text=title)
+        for key, name_key, lo, hi, _res, tip_key in specs:
             row = ttk.Frame(tab)
             row.pack(fill="x", padx=8, pady=3)
             var = tk.DoubleVar(value=round(self._eff(key), 2))
             self.vars[key] = var
-            ttk.Label(row, text=label, width=17).pack(side="left")
+            lbl = ttk.Label(row, text=tr(self.cfg, name_key), width=18)
+            lbl.pack(side="left")
             ttk.Scale(row, from_=lo, to=hi, variable=var,
                       command=lambda v, k=key: self._on_slide(k, v)).pack(
                 side="left", fill="x", expand=True, padx=6)
             d = ttk.Label(row, text=str(var.get()), width=5)
             d.pack(side="left")
             self.disp[key] = d
-            if tip:
-                ttk.Label(row, text=tip, foreground="#999999",
-                          font=("Microsoft YaHei", 8)).pack(side="right")
+            ttk.Label(row, text=tr(self.cfg, tip_key), foreground="#999999",
+                      font=("Microsoft YaHei", 8)).pack(side="right")
 
-    def _build_storage_tab(self, nb):
-        tab = ttk.Frame(nb)
-        nb.add(tab, text="存储与性能")
+    def _build_storage_tab(self, title):
+        tab = ttk.Frame(self.nb)
+        self.nb.add(tab, text=title)
+        # 语言
+        row0 = ttk.Frame(tab)
+        row0.pack(fill="x", padx=8, pady=6)
+        ttk.Label(row0, text=tr(self.cfg, "set_lang"), width=14).pack(side="left")
+        self.lang_var = tk.StringVar(value=self.cfg.get("language", "zh_CN"))
+        ttk.Combobox(row0, textvariable=self.lang_var, state="readonly",
+                     values=list(LANGUAGES.keys()),
+                     width=16).pack(side="left", padx=6)
+        ttk.Label(row0, text=" / ".join("%s=%s" % (k, v) for k, v in LANGUAGES.items()),
+                  foreground="#888888").pack(side="left")
+        ttk.Button(row0, text=tr(self.cfg, "set_btn_apply"),
+                   command=self._apply_lang).pack(side="right")
         # 灵敏度
         row = ttk.Frame(tab)
         row.pack(fill="x", padx=8, pady=6)
-        ttk.Label(row, text="检测灵敏度", width=12).pack(side="left")
+        ttk.Label(row, text=tr(self.cfg, "set_sens"), width=14).pack(side="left")
         self.sens_var = tk.IntVar(value=int(self.cfg.get("sensitivity", 7)))
         ttk.Scale(row, from_=1, to=10, variable=self.sens_var,
                   command=self._on_sens).pack(side="left", fill="x", expand=True, padx=6)
         self.sens_disp = ttk.Label(row, text=str(self.sens_var.get()), width=3)
         self.sens_disp.pack(side="left")
-        ttk.Label(tab, foreground="#888888",
-                  text="← 宽松（少报警）        严格（多报警）→ 只影响判定幅度，不影响持续时长").pack(
+        ttk.Label(tab, foreground="#888888", text=tr(self.cfg, "set_sens_tip")).pack(
             anchor="w", padx=8)
         # 处理分辨率
         row2 = ttk.Frame(tab)
         row2.pack(fill="x", padx=8, pady=8)
-        ttk.Label(row2, text="处理分辨率宽度", width=12).pack(side="left")
+        ttk.Label(row2, text=tr(self.cfg, "set_dw"), width=14).pack(side="left")
         self.dw_var = tk.IntVar(value=int(self.cfg.get("detect_width", 1280)))
         ttk.Spinbox(row2, from_=480, to=1920, increment=160, textvariable=self.dw_var,
                     width=8, command=self._on_dw).pack(side="left", padx=6)
-        ttk.Label(tab, foreground="#888888",
-                  text="电脑慢/画面卡就调小（如 640）；多人画面建议 1280。").pack(anchor="w", padx=8)
+        ttk.Label(tab, foreground="#888888", text=tr(self.cfg, "set_dw_tip")).pack(
+            anchor="w", padx=8)
         # 最多同时分析人数
         row2b = ttk.Frame(tab)
         row2b.pack(fill="x", padx=8, pady=8)
-        ttk.Label(row2b, text="最多同时分析人数", width=12).pack(side="left")
+        ttk.Label(row2b, text=tr(self.cfg, "set_mf"), width=14).pack(side="left")
         self.mf_var = tk.IntVar(value=int(self.cfg.get("max_faces", 20)))
         ttk.Spinbox(row2b, from_=1, to=60, increment=1, textvariable=self.mf_var,
                     width=8, command=self._on_mf).pack(side="left", padx=6)
         ttk.Label(tab, foreground="#888888", wraplength=600, justify="left",
-                  text="画面里人脸超过这个数时，只保留离镜头最近的人（支持到 60，如全班 54 人填 54）。").pack(
-            anchor="w", padx=8)
+                  text=tr(self.cfg, "set_mf_tip")).pack(anchor="w", padx=8)
         # 分批分析大小
         row2c = ttk.Frame(tab)
         row2c.pack(fill="x", padx=8, pady=8)
-        ttk.Label(row2c, text="每帧分析人数(分批)", width=12).pack(side="left")
+        ttk.Label(row2c, text=tr(self.cfg, "set_bs"), width=14).pack(side="left")
         self.bs_var = tk.IntVar(value=int(self.cfg.get("batch_size", 12)))
         ttk.Spinbox(row2c, from_=1, to=54, increment=1, textvariable=self.bs_var,
                     width=8, command=self._on_bs).pack(side="left", padx=6)
         ttk.Label(tab, foreground="#888888", wraplength=600, justify="left",
-                  text="人多时每帧只分析一批、轮流覆盖所有人（防卡机）。"
-                       "电脑快可调大，卡就调小（如 6）。判定按真实时间计算，轮流不影响准确性。").pack(
-            anchor="w", padx=8)
+                  text=tr(self.cfg, "set_bs_tip")).pack(anchor="w", padx=8)
         # 截图文件夹
         row3 = ttk.Frame(tab)
         row3.pack(fill="x", padx=8, pady=10)
-        ttk.Label(row3, text="截图/日志文件夹", width=12).pack(side="left")
+        ttk.Label(row3, text=tr(self.cfg, "set_log"), width=14).pack(side="left")
         self.log_var = tk.StringVar(value=self.cfg.get("log_dir") or "logs")
         ttk.Entry(row3, textvariable=self.log_var, width=26).pack(side="left", padx=6)
-        ttk.Button(row3, text="浏览…", command=self._browse_log).pack(side="left")
-        ttk.Button(row3, text="打开截图文件夹", command=self._open_snaps).pack(side="left", padx=(6, 0))
+        ttk.Button(row3, text=tr(self.cfg, "set_btn_browse"),
+                   command=self._browse_log).pack(side="left")
+        ttk.Button(row3, text=tr(self.cfg, "set_btn_open_snap"),
+                   command=self._open_snaps).pack(side="left", padx=(6, 0))
         ttk.Label(tab, foreground="#888888", wraplength=600, justify="left",
-                  text="填“logs”表示保存在程序旁的 logs 文件夹；填完整路径（如 D:\\课堂截图）则保存到指定位置。"
-                       "异常整幅截图在其中的 snapshots 子文件夹，个人裁剪图在 snapshots\\crops。").pack(
-            anchor="w", padx=8, pady=(0, 6))
+                  text=tr(self.cfg, "set_log_tip")).pack(anchor="w", padx=8, pady=(0, 6))
+
+    def _apply_lang(self):
+        self.cfg["language"] = self.lang_var.get()
+        save_config(self.cfg)
+        if self.on_change:
+            self.on_change()
 
     def _on_sens(self, val):
         s = int(round(float(val)))
         self.cfg["sensitivity"] = s
         self.sens_disp.config(text=str(s))
         save_config(self.cfg)
-        if self.on_sens_change:
-            self.on_sens_change()
+        if self.on_change:
+            self.on_change()
 
     def _on_dw(self):
         try:
@@ -698,7 +770,7 @@ class SettingsDialog:
             pass
 
     def _browse_log(self):
-        path = filedialog.askdirectory(title="选择截图/日志保存文件夹")
+        path = filedialog.askdirectory(title=tr(self.cfg, "set_log"))
         if path:
             self.log_var.set(path)
             self.cfg["log_dir"] = path
@@ -710,7 +782,7 @@ class SettingsDialog:
             os.makedirs(snap_dir, exist_ok=True)
             os.startfile(snap_dir)
         except Exception:
-            messagebox.showinfo(APP_NAME, "截图文件夹：\n%s" % snap_dir)
+            messagebox.showinfo(tr(self.cfg, "app_title"), "Snapshot folder:\n%s" % snap_dir)
 
     def _reset(self):
         mode = self.mode_var.get()
@@ -730,128 +802,175 @@ class SettingsDialog:
         self.mf_var.set(20)
         self.bs_var.set(12)
         self.log_var.set("logs")
-        if self.on_sens_change:
-            self.on_sens_change()
+        if self.on_change:
+            self.on_change()
 
 
 # ---------------------------------------------------------------- 图形界面
 class App:
     def __init__(self, root):
         self.root = root
-        root.title(APP_NAME)
         root.geometry("1280x800")
         root.minsize(1024, 640)
         self.cfg = load_config() or {
-            "mode": "exam", "camera": 0, "detect_width": 1280, "hand_width": 640,
-            "sensitivity": 7, "sound": True, "save_snapshots": True, "log_dir": "logs"}
+            "mode": "exam", "camera": 0, "cameras": ["0"],
+            "detect_width": 1280, "hand_width": 640,
+            "max_faces": 20, "batch_size": 12,
+            "sensitivity": 7, "sound": True, "save_snapshots": True,
+            "log_dir": "logs", "language": "zh_CN"}
         self.q = queue.Queue()
         self.stop_ev = threading.Event()
-        self.worker = None
+        self.workers = []
+        self._frames = {}                # cam_index -> pil（最新画面）
+        self._res = {}                   # cam_index -> res（最新结果）
         self.csv_file = None
         self.csv_writer = None
         self.csv_path = None
         self._tk_img = None
-        self.report_rows = []            # 异常明细（用于生成报告）
-        self._open_rows = {}             # key -> 进行中的异常记录
-        self._pending_snaps = []         # 等待挂接的截图（记录尚未创建时暂存）
-        self.att = Attendance(self.cfg)  # 点名（人脸签到）
+        self.report_rows = []
+        self._open_rows = {}
+        self._pending_snaps = []
+        self.att = Attendance(self.cfg)
         self.active_mode = None
         self.push_worker = PushWorker(self.cfg, self.q)
         self.push_worker.start()
+        self._regs = []                  # (widget, text_key) 注册表（语言切换用）
         self._build_ui()
         self.root.protocol("WM_DELETE_WINDOW", self.on_close)
         self.root.bind("<Escape>", lambda e: self.on_close())
         self.root.after(30, self._poll)
-        self._log("欢迎使用%s。" % APP_NAME, "info")
-        self._log("绿框=正常，红框=异常。请设置摄像头后点击“开始监测”。", "info")
+        self._log(tr(self.cfg, "log_welcome", tr(self.cfg, "app_title")), "info")
+        self._log(tr(self.cfg, "log_hint_start"), "info")
+
+    # ---------------- 翻译助手 ----------------
+    def _T(self, key, *args):
+        return tr(self.cfg, key, *args)
+
+    def _reg(self, widget, key):
+        """注册需要随语言刷新的文字控件。"""
+        self._regs.append((widget, key))
 
     # ---------------- 界面 ----------------
     def _build_ui(self):
+        self.root.title(self._T("app_title"))
         main = ttk.Frame(self.root, padding=8)
         main.pack(fill="both", expand=True)
+        self.main = main
 
-        self.status_var = tk.StringVar(value="状态：未开始")
+        self.status_var = tk.StringVar(value=self._T("status_idle"))
         ttk.Label(main, textvariable=self.status_var, relief="sunken",
                   anchor="w", padding=4).pack(side="bottom", fill="x")
 
-        left = ttk.LabelFrame(main, text="监控画面（绿框=正常，红框=异常）")
+        left = ttk.LabelFrame(main)
+        self.video_frame_lf = left
         left.pack(side="left", fill="both", expand=True, padx=(0, 8))
-        self.video_label = tk.Label(left, bg="#101418",
-                                    text="摄像头未启动\n\n设置右侧参数后点击“开始监测”",
-                                    fg="#8ab4f8", font=("Microsoft YaHei", 14))
+        self.video_label = tk.Label(left, bg="#101418", fg="#8ab4f8",
+                                    font=("Microsoft YaHei", 14))
         self.video_label.pack(fill="both", expand=True, padx=4, pady=4)
+        self._reg(self.video_frame_lf, "video_frame")
+        self.video_label.configure(text=self._T("video_placeholder"))
 
-        right = ttk.Frame(main, width=340)
-        right.pack(side="right", fill="y")
-        right.pack_propagate(False)
+        self.right = ttk.Frame(main, width=340)
+        self.right.pack(side="right", fill="y")
+        self.right.pack_propagate(False)
+        self._build_right()
+
+    def _build_right(self):
+        """构建右侧控制面板（语言切换时销毁重建）。"""
+        for w in self.right.winfo_children():
+            w.destroy()
+        self._regs = []
+        right = self.right
 
         # 模式
-        ttk.Label(right, text="监测模式",
-                  font=("Microsoft YaHei", 10, "bold")).pack(anchor="w", pady=(0, 2))
+        lbl = ttk.Label(right, text=self._T("lbl_mode"),
+                        font=("Microsoft YaHei", 10, "bold"))
+        lbl.pack(anchor="w", pady=(0, 2))
+        self._reg(lbl, "lbl_mode")
         self.mode_var = tk.StringVar(value=self.cfg.get("mode", "exam"))
         mf = ttk.Frame(right)
         mf.pack(anchor="w", pady=(0, 8))
-        ttk.Radiobutton(mf, text="考试模式（严格）", value="exam",
-                        variable=self.mode_var, command=self._on_mode).pack(side="left")
-        ttk.Radiobutton(mf, text="上课模式", value="class",
-                        variable=self.mode_var, command=self._on_mode).pack(side="left", padx=(8, 0))
-        ttk.Radiobutton(mf, text="点名模式", value="rollcall",
-                        variable=self.mode_var, command=self._on_mode).pack(side="left", padx=(8, 0))
+        for val, key in (("exam", "mode_exam_strict"), ("class", "mode_class"),
+                         ("rollcall", "mode_rollcall")):
+            rb = ttk.Radiobutton(mf, text=self._T(key), value=val,
+                                 variable=self.mode_var, command=self._on_mode)
+            rb.pack(side="left", padx=(0, 8))
+            self._reg(rb, key)
 
         # 摄像头
-        ttk.Label(right, text="摄像头（编号或网络地址）",
-                  font=("Microsoft YaHei", 10, "bold")).pack(anchor="w", pady=(0, 2))
-        self.cam_var = tk.StringVar(value=str(self.cfg.get("camera", 0)))
+        lbl = ttk.Label(right, text=self._T("lbl_camera"),
+                        font=("Microsoft YaHei", 10, "bold"))
+        lbl.pack(anchor="w", pady=(0, 2))
+        self._reg(lbl, "lbl_camera")
+        self.cam_var = tk.StringVar(value=self._cam_text())
         ttk.Combobox(right, textvariable=self.cam_var, width=30,
-                     values=("0", "1", "2", "3")).pack(fill="x")
-        ttk.Label(right, text="电脑摄像头填 0；萤石/海康网络摄像机填 rtsp:// 地址（见使用说明）",
-                  foreground="#888888", wraplength=310, justify="left").pack(anchor="w", pady=(2, 8))
+                     values=("0", "1", "0, 1", "0, rtsp://")).pack(fill="x")
+        hint = ttk.Label(right, text=self._T("hint_camera"),
+                         foreground="#888888", wraplength=310, justify="left")
+        hint.pack(anchor="w", pady=(2, 8))
+        self._reg(hint, "hint_camera")
 
         # 按钮
         btns = ttk.Frame(right)
         btns.pack(fill="x", pady=(0, 8))
-        self.btn_start = tk.Button(btns, text="▶ 开始监测", bg="#2e7d32", fg="white",
-                                   font=("Microsoft YaHei", 10, "bold"),
+        self.btn_start = tk.Button(btns, text=self._T("btn_start"), bg="#2e7d32",
+                                   fg="white", font=("Microsoft YaHei", 10, "bold"),
                                    activebackground="#1b5e20", command=self.start)
         self.btn_start.pack(side="left", fill="x", expand=True, padx=(0, 3))
-        self.btn_stop = tk.Button(btns, text="■ 停止", bg="#b71c1c", fg="white",
-                                  font=("Microsoft YaHei", 10, "bold"), state="disabled",
-                                  activebackground="#7f0000", command=self.stop)
+        self._reg(self.btn_start, "btn_start")
+        self.btn_stop = tk.Button(btns, text=self._T("btn_stop"), bg="#b71c1c",
+                                  fg="white", font=("Microsoft YaHei", 10, "bold"),
+                                  state="disabled", activebackground="#7f0000",
+                                  command=self.stop)
         self.btn_stop.pack(side="left", fill="x", expand=True, padx=(3, 0))
+        self._reg(self.btn_stop, "btn_stop")
 
-        # 设置按钮
-        tk.Button(right, text="⚙ 设置（参数与截图文件夹）",
-                  command=self.open_settings).pack(fill="x", pady=(0, 8))
+        btn_set = tk.Button(right, text=self._T("btn_settings"),
+                            command=self.open_settings)
+        btn_set.pack(fill="x", pady=(0, 8))
+        self._reg(btn_set, "btn_settings")
 
         # 灵敏度
-        self.sens_label = ttk.Label(right, text="检测灵敏度：%d" % self.cfg.get("sensitivity", 7),
+        self.sens_label = ttk.Label(right, text=self._T("lbl_sensitivity",
+                                                        self.cfg.get("sensitivity", 7)),
                                     font=("Microsoft YaHei", 10, "bold"))
         self.sens_label.pack(anchor="w")
         self.sens_var = tk.IntVar(value=int(self.cfg.get("sensitivity", 7)))
         ttk.Scale(right, from_=1, to=10, variable=self.sens_var,
                   command=self._on_sens).pack(fill="x", pady=(2, 0))
-        ttk.Label(right, text="← 宽松（少报警）        严格（多报警）→",
-                  foreground="#888888").pack(anchor="w", pady=(0, 8))
+        hint = ttk.Label(right, text=self._T("hint_sens_scale"),
+                         foreground="#888888")
+        hint.pack(anchor="w", pady=(0, 8))
+        self._reg(hint, "hint_sens_scale")
 
         # 选项
         self.sound_var = tk.BooleanVar(value=bool(self.cfg.get("sound", True)))
-        ttk.Checkbutton(right, text="发现异常时发出声音提醒",
-                        variable=self.sound_var, command=self._on_opts).pack(anchor="w")
+        chk = ttk.Checkbutton(right, text=self._T("chk_sound"),
+                              variable=self.sound_var, command=self._on_opts)
+        chk.pack(anchor="w")
+        self._reg(chk, "chk_sound")
         self.snap_var = tk.BooleanVar(value=bool(self.cfg.get("save_snapshots", True)))
-        ttk.Checkbutton(right, text="自动保存异常截图+单独裁剪",
-                        variable=self.snap_var, command=self._on_opts).pack(anchor="w", pady=(0, 4))
+        chk = ttk.Checkbutton(right, text=self._T("chk_snap"),
+                              variable=self.snap_var, command=self._on_opts)
+        chk.pack(anchor="w", pady=(0, 4))
+        self._reg(chk, "chk_snap")
 
         # 手机推送
         push_cfg = self.cfg.get("push") or {}
-        ttk.Label(right, text="异常上报手机（留空则不推送）",
-                  font=("Microsoft YaHei", 10, "bold")).pack(anchor="w", pady=(0, 2))
+        lbl = ttk.Label(right, text=self._T("lbl_push"),
+                        font=("Microsoft YaHei", 10, "bold"))
+        lbl.pack(anchor="w", pady=(0, 2))
+        self._reg(lbl, "lbl_push")
         self.push_var = tk.StringVar(value=push_cfg.get("key", ""))
         ttk.Entry(right, textvariable=self.push_var, width=30).pack(fill="x")
-        ttk.Label(right, text="填 Server酱 SendKey，或钉钉/企业微信机器人地址(https开头)",
-                  foreground="#888888", wraplength=310, justify="left").pack(anchor="w", pady=(2, 8))
+        hint = ttk.Label(right, text=self._T("hint_push"),
+                         foreground="#888888", wraplength=310, justify="left")
+        hint.pack(anchor="w", pady=(2, 8))
+        self._reg(hint, "hint_push")
 
         # 点名名单（仅点名模式显示）
-        self.roster_frame = ttk.LabelFrame(right, text="点名名单（roster.csv + faces 文件夹）")
+        self.roster_frame = ttk.LabelFrame(right)
+        self._reg(self.roster_frame, "roster_frame")
         self.roster_list = tk.Listbox(self.roster_frame, height=7,
                                       font=("Microsoft YaHei", 9))
         self.roster_list.pack(fill="x", padx=4, pady=(4, 0))
@@ -859,21 +978,28 @@ class App:
         r1.pack(fill="x", padx=4, pady=2)
         self.roster_entry = ttk.Entry(r1, width=14)
         self.roster_entry.pack(side="left", fill="x", expand=True)
-        tk.Button(r1, text="添加", command=self._roster_add).pack(side="left", padx=(2, 0))
-        tk.Button(r1, text="删除", command=self._roster_del).pack(side="left", padx=(2, 0))
+        b = tk.Button(r1, text=self._T("btn_add"), command=self._roster_add)
+        b.pack(side="left", padx=(2, 0))
+        self._reg(b, "btn_add")
+        b = tk.Button(r1, text=self._T("btn_del"), command=self._roster_del)
+        b.pack(side="left", padx=(2, 0))
+        self._reg(b, "btn_del")
         r2 = ttk.Frame(self.roster_frame)
         r2.pack(fill="x", padx=4, pady=(0, 4))
-        tk.Button(r2, text="导入名单", command=self._roster_import).pack(
-            side="left", fill="x", expand=True, padx=(0, 2))
-        self.btn_enroll = tk.Button(r2, text="录入人脸", bg="#1565c0", fg="white",
-                                    command=self._enroll)
+        b = tk.Button(r2, text=self._T("btn_import"), command=self._roster_import)
+        b.pack(side="left", fill="x", expand=True, padx=(0, 2))
+        self._reg(b, "btn_import")
+        self.btn_enroll = tk.Button(r2, text=self._T("btn_enroll"), bg="#1565c0",
+                                    fg="white", command=self._enroll)
         self.btn_enroll.pack(side="left", fill="x", expand=True, padx=(2, 0))
+        self._reg(self.btn_enroll, "btn_enroll")
 
         # 日志
-        self.log_frame = ttk.LabelFrame(right, text="监测日志")
+        self.log_frame = ttk.LabelFrame(right)
+        self._reg(self.log_frame, "log_frame")
         self.log_frame.pack(fill="both", expand=True, pady=(0, 6))
-        self.log_text = tk.Text(self.log_frame, height=14, state="disabled", wrap="word",
-                                font=("Consolas", 9))
+        self.log_text = tk.Text(self.log_frame, height=14, state="disabled",
+                                wrap="word", font=("Consolas", 9))
         sb = ttk.Scrollbar(self.log_frame, command=self.log_text.yview)
         self.log_text.configure(yscrollcommand=sb.set)
         self.log_text.pack(side="left", fill="both", expand=True)
@@ -884,36 +1010,66 @@ class App:
 
         b2 = ttk.Frame(right)
         b2.pack(fill="x")
-        tk.Button(b2, text="导出记录 CSV", command=self.export_csv).pack(
-            side="left", fill="x", expand=True, padx=(0, 3))
-        tk.Button(b2, text="打开日志", command=self.open_log_dir).pack(
-            side="left", fill="x", expand=True, padx=(0, 3))
-        tk.Button(b2, text="打开截图", command=self.open_snap_dir).pack(
-            side="left", fill="x", expand=True, padx=(3, 0))
+        b = tk.Button(b2, text=self._T("btn_export"), command=self.export_csv)
+        b.pack(side="left", fill="x", expand=True, padx=(0, 3))
+        self._reg(b, "btn_export")
+        b = tk.Button(b2, text=self._T("btn_open_log"), command=self.open_log_dir)
+        b.pack(side="left", fill="x", expand=True, padx=(0, 3))
+        self._reg(b, "btn_open_log")
+        b = tk.Button(b2, text=self._T("btn_open_snap"), command=self.open_snap_dir)
+        b.pack(side="left", fill="x", expand=True, padx=(3, 0))
+        self._reg(b, "btn_open_snap")
 
-        # 使用说明 + Server酱 获取推送 Key（点开直达官网登录）
+        # 使用说明 + Server酱 获取推送 Key
         b3 = ttk.Frame(right)
         b3.pack(fill="x", pady=(4, 0))
-        tk.Button(b3, text="📖 使用说明", command=self._open_manual,
-                  fg="#1565c0").pack(side="left", fill="x", expand=True, padx=(0, 3))
-        tk.Button(b3, text="🔑 获取推送 Key：sct.ftqq.com",
-                  command=self._open_push_site, fg="#1565c0").pack(
-            side="left", fill="x", expand=True, padx=(3, 0))
+        b = tk.Button(b3, text=self._T("btn_manual"), command=self._open_manual,
+                      fg="#1565c0")
+        b.pack(side="left", fill="x", expand=True, padx=(0, 3))
+        self._reg(b, "btn_manual")
+        b = tk.Button(b3, text=self._T("btn_push_key"),
+                      command=self._open_push_site, fg="#1565c0")
+        b.pack(side="left", fill="x", expand=True, padx=(3, 0))
+        self._reg(b, "btn_push_key")
 
         if self.cfg.get("mode") == "rollcall":
             self.roster_frame.pack(before=self.log_frame, fill="x", pady=(0, 6))
             self._refresh_roster()
 
+    def _cam_text(self):
+        cams = self.cfg.get("cameras") or [self.cfg.get("camera", 0)]
+        return ", ".join(str(c) for c in cams)
+
+    def _apply_language(self):
+        """语言切换：重建右侧面板并刷新标题/状态。"""
+        self._build_right()
+        self.video_frame_lf.config(text=self._T("video_frame"))
+        if not self.workers:
+            self.video_label.configure(text=self._T("video_placeholder"))
+        self.status_var.set(self._T("status_idle") if not self.workers
+                            else self.status_var.get())
+        self.root.title(self._T("app_title"))
+        self._refresh_roster() if hasattr(self, "roster_list") else None
+
     # ---------------- 控制 ----------------
+    def _parse_cameras(self, text):
+        parts = []
+        for p in re.split(r"[,，;；]+", text or ""):
+            p = p.strip()
+            if not p:
+                continue
+            try:
+                parts.append(int(p))
+            except ValueError:
+                parts.append(p)
+        return parts or [0]
+
     def start(self):
-        if self.worker is not None and self.worker.is_alive():
+        if self.workers:
             return
-        src = self.cam_var.get().strip() or "0"
-        try:
-            src = int(src)
-        except ValueError:
-            pass
-        self.cfg["camera"] = src
+        cams = self._parse_cameras(self.cam_var.get())
+        self.cfg["camera"] = cams[0]
+        self.cfg["cameras"] = cams
         self.cfg["push"] = {"enabled": bool(self.push_var.get().strip()),
                             "key": self.push_var.get().strip()}
         save_config(self.cfg)
@@ -921,29 +1077,38 @@ class App:
         self.report_rows = []
         self._open_rows = {}
         self._pending_snaps = []
+        self._frames = {}
+        self._res = {}
         if self.active_mode == "rollcall":
             self.att.clear_present()
             self._refresh_roster()
-        while True:                      # 清掉上一次残留的画面
+        while True:
             try:
                 self.q.get_nowait()
             except queue.Empty:
                 break
         self._open_csv()
         self.stop_ev.clear()
-        self.worker = CameraWorker(src, self.cfg, self.q, self.stop_ev, self.att)
-        self.worker.start()
+        for i, src in enumerate(cams):
+            cam_label = self._T("cam_label", i + 1)
+            w = CameraWorker(src, self.cfg, self.q, self.stop_ev, self.att,
+                             cam_index=i, cam_label=cam_label)
+            self.workers.append(w)
+            w.start()
         self.btn_start.config(state="disabled")
         self.btn_stop.config(state="normal")
-        mode_txt = {"exam": "考试模式", "class": "上课模式", "rollcall": "点名模式"}.get(
-            self.active_mode, self.active_mode)
-        self._log("开始监测：摄像头 %s，模式：%s（引擎加载中…）" % (src, mode_txt), "info")
+        mode_txt = {"exam": "mode_exam", "class": "mode_class",
+                    "rollcall": "mode_rollcall"}.get(self.active_mode, "")
+        self._log(self._T("log_started", ", ".join(str(c) for c in cams),
+                          self._T(mode_txt)), "info")
         if self.active_mode == "rollcall":
-            self._log("点名模式：识别成功后自动记录签到时间。", "info")
+            self._log(self._T("log_rollcall_hint"), "info")
 
     def stop(self, silent=False):
         self.stop_ev.set()
-        self.worker = None
+        self.workers = []
+        self._frames = {}
+        self._res = {}
         self.btn_start.config(state="normal")
         self.btn_stop.config(state="disabled")
         if self.csv_file is not None:
@@ -958,7 +1123,7 @@ class App:
             path = generate_report_docx(self.report_rows, self.cfg)
             self.report_rows = []
             if path and not silent:
-                self._log("已生成异常行为报告：%s" % path, "info")
+                self._log(self._T("log_report_saved", path), "info")
                 try:
                     os.startfile(path)
                 except Exception:
@@ -967,17 +1132,17 @@ class App:
             if self.att.present_list():
                 path = self.att.save_record()
                 if path and not silent:
-                    self._log("点名记录已保存：%s" % path, "info")
+                    self._log(self._T("log_att_saved", path), "info")
                     try:
                         os.startfile(path)
                     except Exception:
                         pass
             elif not silent:
-                self._log("本次点名没有签到的学生。", "info")
+                self._log(self._T("log_att_empty"), "info")
             self._refresh_roster()
         if not silent:
-            self._log("监测已停止。", "info")
-            self.status_var.set("状态：已停止")
+            self._log(self._T("log_stopped"), "info")
+            self.status_var.set(self._T("status_stopped"))
         save_config(self.cfg)
 
     def on_close(self):
@@ -991,55 +1156,71 @@ class App:
                 item = self.q.get_nowait()
                 kind = item[0]
                 if kind == "frame":
-                    _, pil, res = item
-                    self._show_frame(pil)
+                    _, cam_index, pil, res = item
+                    self._frames[cam_index] = pil
+                    self._res[cam_index] = res
+                    self._show_frames()
                     self._handle_events(res.get("events", []))
-                    self._pending_snaps = flush_pending_snaps(self._open_rows, self._pending_snaps)
-                    mode_txt = {"exam": "考试模式", "class": "上课模式",
-                                "rollcall": "点名模式"}.get(self.cfg.get("mode", "exam"), "考试模式")
+                    self._pending_snaps = flush_pending_snaps(self._open_rows,
+                                                              self._pending_snaps)
+                    mode_txt = {"exam": "mode_exam", "class": "mode_class",
+                                "rollcall": "mode_rollcall"}.get(
+                        self.cfg.get("mode", "exam"), "")
                     alert = ""
-                    for d in res.get("detections", []):
-                        if not d["ok"] and not d.get("show_name"):
-                            alert = "  ⚠ " + "、".join(d["labels"])
+                    total = 0
+                    fps_sum = 0.0
+                    for _i, r in self._res.items():
+                        total += r.get("faces", 0)
+                        fps_sum += r.get("fps", 0.0)
+                        for d in r.get("detections", []):
+                            if not d["ok"] and not d.get("show_name"):
+                                alert = "  ⚠ " + "、".join(d["labels"])
+                                break
+                        for g in r.get("global_alerts", []):
+                            alert = "  ⚠ " + g
+                        if alert:
                             break
-                    for g in res.get("global_alerts", []):
-                        alert = "  ⚠ " + g
+                    fps_avg = fps_sum / max(len(self._res), 1)
                     if self.cfg.get("mode") == "rollcall":
-                        total = len(self.att.roster)
-                        present = len(self.att.present_list())
-                        alert = "  已签到 %d/%d" % (present, total)
-                    self.status_var.set(
-                        "状态：监测中  |  人数：%d  |  速度：%.1f 帧/秒  |  %s%s" % (
-                            res.get("faces", 0), res.get("fps", 0.0), mode_txt, alert))
+                        total = len(self.att.present_list())
+                        alert = self._T("status_att", total, len(self.att.roster))
+                    self.status_var.set(self._T("status_running", total, fps_avg,
+                                                self._T(mode_txt), alert))
                 elif kind == "attend":
-                    _, name = item
-                    self._log("✔ 签到：%s" % name, "ok")
+                    _, cam_label, name = item
+                    prefix = "[%s] " % cam_label if cam_label else ""
+                    self._log(prefix + self._T("log_att_ok", name), "ok")
                     self._refresh_roster()
                 elif kind == "enroll_done":
-                    _, name, count = item
-                    self._log("已录入 %s 的人脸（%d 张），识别模型已更新。" % (name, count), "info")
+                    _, cam_label, name, count = item
+                    self._log(self._T("log_enroll_done", name, count), "info")
                     self._refresh_roster()
                 elif kind == "snap":
-                    _, crop_path, full_path, label, _ts, fid = item
+                    _, cam_index, crop_path, full_path, label, _ts, fid = item
                     path = crop_path or full_path
                     self._pending_snaps = attach_snap_to_row(
-                        label, fid, path, self._open_rows, self._pending_snaps)
+                        cam_index, label, fid, path, self._open_rows,
+                        self._pending_snaps)
                 elif kind == "status":
-                    self._log(item[1], "info")
+                    _, cam_label, msg = item
+                    prefix = "[%s] " % cam_label if cam_label else ""
+                    self._log(prefix + msg, "info")
                 elif kind == "error":
-                    self._log("【错误】" + item[1], "warn")
-                    self.stop(silent=True)
-                    messagebox.showerror(APP_NAME, item[1])
+                    _, cam_label, msg = item
+                    self._log(self._T("log_cam_error", cam_label, msg), "warn")
         except queue.Empty:
             pass
         self.root.after(30, self._poll)
 
-    def _show_frame(self, pil):
+    def _show_frames(self):
         from PIL import ImageTk
+        if not self._frames:
+            return
         lw = self.video_label.winfo_width()
         lh = self.video_label.winfo_height()
         if lw <= 20 or lh <= 20:
             return
+        pil = compose_grid(self._frames, self.cfg)
         scale = min(lw / pil.width, lh / pil.height)
         if scale < 0.999:
             pil = pil.resize((max(1, int(pil.width * scale)),
@@ -1050,25 +1231,33 @@ class App:
     def _handle_events(self, events):
         for ev in events:
             t = datetime.datetime.fromtimestamp(ev["ts"]).strftime("%H:%M:%S")
-            key = "%s|%s" % (ev.get("key"), ev.get("fid", 0))
+            cam_label = ev.get("cam_label") or ""
+            prefix = "[%s] " % cam_label if cam_label else ""
+            key = "%s|%s|%s" % (ev.get("cam_index", 0), ev.get("key"),
+                                ev.get("fid", 0))
             if ev["event"] == "start":
-                self._log("%s  ⚠ 发现异常：%s" % (t, ev["label"]), "warn")
-                self._csv_write(t, "开始", ev["label"], "")
-                row = {"time": t, "label": ev["label"], "dur": "进行中",
-                       "crop": None, "key": key}
+                self._log(prefix + self._T("log_found", t, ev["label"]), "warn")
+                self._csv_write(t, cam_label, self._T("ev_start"), ev["label"], "")
+                row = {"time": t, "cam": cam_label, "label": ev["label"],
+                       "dur": "进行中", "crop": None, "key": key,
+                       "cam_index": ev.get("cam_index", 0)}
                 self.report_rows.append(row)
                 self._open_rows[key] = row
-                self.push_worker.send("发现异常：%s（%s，%s）" % (
-                    ev["label"], t,
-                    "考试模式" if self.cfg.get("mode", "exam") == "exam" else "上课模式"))
+                self.push_worker.send(self._T(
+                    "push_found", ev["label"], t,
+                    {"exam": self._T("mode_exam"), "class": self._T("mode_class"),
+                     "rollcall": self._T("mode_rollcall")}.get(
+                        self.cfg.get("mode", "exam"), "")))
                 if self.cfg.get("sound", True):
                     self._beep()
             else:
-                self._log("%s  ✔ 恢复正常：%s（%s）" % (t, ev["label"], ev.get("detail", "")), "ok")
-                self._csv_write(t, "结束", ev["label"], ev.get("detail", ""))
+                self._log(prefix + self._T("log_recovered", t, ev["label"],
+                                           ev.get("detail", "")), "ok")
+                self._csv_write(t, cam_label, self._T("ev_end"), ev["label"],
+                                ev.get("detail", ""))
                 row = self._open_rows.pop(key, None)
                 if row is not None:
-                    row["dur"] = ev.get("detail", "").replace("持续 ", "")
+                    row["dur"] = ev.get("detail", "")
 
     def _beep(self):
         try:
@@ -1091,20 +1280,22 @@ class App:
         log_dir = log_dir_path(self.cfg)
         try:
             os.makedirs(log_dir, exist_ok=True)
-            name = datetime.datetime.now().strftime("记录_%Y%m%d_%H%M%S.csv")
+            name = datetime.datetime.now().strftime("record_%Y%m%d_%H%M%S.csv")
             self.csv_path = os.path.join(log_dir, name)
             self.csv_file = open(self.csv_path, "a", encoding="utf-8-sig", newline="")
             self.csv_writer = csv.writer(self.csv_file)
-            self.csv_writer.writerow(["时间", "事件", "行为", "说明"])
-            self._log("本次记录将保存到：%s" % self.csv_path, "info")
+            self.csv_writer.writerow([self._T("rep_col_time"), self._T("cam_label", 0).replace("1", ""),
+                                      "Event", self._T("rep_col_behavior"),
+                                      self._T("rep_col_duration")])
+            self._log(self._T("log_csv_saved", self.csv_path), "info")
         except Exception as exc:
-            self._log("无法创建日志文件：%s" % exc, "warn")
+            self._log(self._T("log_csv_error", exc), "warn")
             self.csv_file = None
 
-    def _csv_write(self, t, ev, label, detail):
+    def _csv_write(self, t, cam, ev, label, detail):
         if self.csv_writer is not None:
             try:
-                self.csv_writer.writerow([t, ev, label, detail])
+                self.csv_writer.writerow([t, cam, ev, label, detail])
                 self.csv_file.flush()
             except Exception:
                 pass
@@ -1116,10 +1307,10 @@ class App:
             except Exception:
                 pass
         if getattr(self, "csv_path", None):
-            self._log("已保存记录：%s" % self.csv_path, "info")
+            self._log(self._T("log_csv_saved", self.csv_path), "info")
             self.open_log_dir()
         else:
-            messagebox.showinfo(APP_NAME, "还没有记录。请先开始监测。")
+            messagebox.showinfo(self._T("app_title"), self._T("msg_no_record"))
 
     def open_log_dir(self):
         log_dir = log_dir_path(self.cfg)
@@ -1127,7 +1318,7 @@ class App:
         try:
             os.startfile(log_dir)
         except Exception:
-            messagebox.showinfo(APP_NAME, "日志文件夹：\n%s" % log_dir)
+            messagebox.showinfo(self._T("app_title"), "Log folder:\n%s" % log_dir)
 
     def open_snap_dir(self):
         snap_dir = snapshots_dir_path(self.cfg)
@@ -1135,44 +1326,48 @@ class App:
             os.makedirs(snap_dir, exist_ok=True)
             os.startfile(snap_dir)
         except Exception:
-            messagebox.showinfo(APP_NAME, "截图文件夹：\n%s" % snap_dir)
+            messagebox.showinfo(self._T("app_title"), "Snapshot folder:\n%s" % snap_dir)
 
     def _open_push_site(self):
         try:
             os.startfile("https://sct.ftqq.com/")
-            self._log("已打开 https://sct.ftqq.com/ ：微信扫码登录后，把 SendKey 填到上方"
-                      "“异常上报手机”输入框即可。", "info")
+            self._log(self._T("log_push_site"), "info")
         except Exception:
-            messagebox.showinfo(APP_NAME, "请用浏览器打开：https://sct.ftqq.com/")
+            messagebox.showinfo(self._T("app_title"), "https://sct.ftqq.com/")
 
     def _open_manual(self):
         path = os.path.join(BASE_DIR, "使用说明.md")
         if not os.path.exists(path):
-            messagebox.showinfo(APP_NAME, "未找到使用说明文件：\n%s" % path)
+            path = os.path.join(BASE_DIR, "UserGuide.md")
+        if not os.path.exists(path):
+            messagebox.showinfo(self._T("app_title"),
+                                self._T("msg_manual_missing", path))
             return
         try:
             os.startfile(path)
-            self._log("已打开使用说明。", "info")
+            self._log(self._T("log_manual_opened"), "info")
         except Exception:
-            messagebox.showinfo(APP_NAME, "使用说明文件位置：\n%s" % path)
+            messagebox.showinfo(self._T("app_title"),
+                                self._T("msg_manual_open_fail", path))
 
     # ---------------- 参数回调 ----------------
     def _on_mode(self):
         self.cfg["mode"] = self.mode_var.get()
         save_config(self.cfg)
-        mode_txt = {"exam": "考试模式（严格）", "class": "上课模式",
-                    "rollcall": "点名模式"}.get(self.cfg["mode"], self.cfg["mode"])
+        mode_txt = {"exam": "mode_exam_strict", "class": "mode_class",
+                    "rollcall": "mode_rollcall"}.get(self.cfg["mode"], "")
         if self.cfg["mode"] == "rollcall":
             self.roster_frame.pack(before=self.log_frame, fill="x", pady=(0, 6))
             self._refresh_roster()
-            self._log("已切换为：%s。先添加名单、录入人脸，再点“开始监测”。" % mode_txt, "info")
+            self._log(self._T("log_mode_rollcall", self._T(mode_txt)), "info")
         else:
             self.roster_frame.pack_forget()
-            self._log("已切换为：%s" % mode_txt, "info")
+            self._log(self._T("log_mode_switched", self._T(mode_txt)), "info")
 
     def _on_sens(self, _val=None):
         self.cfg["sensitivity"] = int(round(float(self.sens_var.get())))
-        self.sens_label.config(text="检测灵敏度：%d" % self.cfg["sensitivity"])
+        self.sens_label.config(text=self._T("lbl_sensitivity",
+                                            self.cfg["sensitivity"]))
 
     def _on_opts(self):
         self.cfg["sound"] = bool(self.sound_var.get())
@@ -1182,12 +1377,15 @@ class App:
     # ---------------- 设置窗口 ----------------
     def open_settings(self):
         SettingsDialog(self.root, self.cfg, self.mode_var,
-                       on_sens_change=self._sync_sens)
+                       on_change=self._sync_from_settings)
 
-    def _sync_sens(self):
+    def _sync_from_settings(self):
+        self._apply_language()
         s = int(self.cfg.get("sensitivity", 7))
-        self.sens_var.set(s)
-        self.sens_label.config(text="检测灵敏度：%d" % s)
+        if hasattr(self, "sens_var"):
+            self.sens_var.set(s)
+        if hasattr(self, "sens_label"):
+            self.sens_label.config(text=self._T("lbl_sensitivity", s))
 
     # ---------------- 点名（人脸签到） ----------------
     def _refresh_roster(self):
@@ -1198,56 +1396,58 @@ class App:
         for name in self.att.roster:
             cnt = self.att.sample_count(name)
             mark = "✓" if name in present else ("·" if cnt > 0 else " ")
-            self.roster_list.insert("end", "%s %s（样本%d）" % (mark, name, cnt))
+            self.roster_list.insert("end", "%s %s（%d）" % (mark, name, cnt))
 
     def _roster_add(self):
         name = self.roster_entry.get().strip()
         if not name:
             return
         if self.att.add_student(name):
-            self._log("已添加学生：%s" % name, "info")
+            self._log(self._T("log_roster_added", name), "info")
             self.roster_entry.delete(0, "end")
             self._refresh_roster()
         else:
-            messagebox.showinfo(APP_NAME, "名字为空或已在名单中。")
+            messagebox.showinfo(self._T("app_title"), self._T("msg_name_invalid"))
 
     def _roster_del(self):
         sel = self.roster_list.curselection()
         if not sel:
-            messagebox.showinfo(APP_NAME, "请先在名单里选中要删除的学生。")
+            messagebox.showinfo(self._T("app_title"), self._T("msg_roster_select"))
             return
         text = self.roster_list.get(sel[0])
         name = text[2:].split("（")[0].strip()
-        if messagebox.askyesno(APP_NAME, "确定删除 %s？其人脸样本也会一并删除。" % name):
+        if messagebox.askyesno(self._T("app_title"),
+                               self._T("msg_roster_confirm", name)):
             self.att.remove_student(name)
             self._refresh_roster()
-            self._log("已删除学生：%s" % name, "info")
+            self._log(self._T("log_roster_deleted", name), "info")
 
     def _roster_import(self):
         path = filedialog.askopenfilename(
-            title="选择名单文件", filetypes=[("名单文件", "*.csv *.txt"), ("所有文件", "*.*")])
+            title=self._T("btn_import"),
+            filetypes=[("CSV/TXT", "*.csv *.txt"), ("All", "*.*")])
         if not path:
             return
         if self.att.import_roster_file(path):
             self._refresh_roster()
-            self._log("已导入名单：%s" % path, "info")
+            self._log(self._T("log_roster_imported", path), "info")
         else:
-            messagebox.showerror(APP_NAME, "导入失败，请检查文件格式（每行一个姓名）。")
+            messagebox.showerror(self._T("app_title"), self._T("msg_import_fail"))
 
     def _enroll(self):
         sel = self.roster_list.curselection()
         if not sel:
-            messagebox.showinfo(APP_NAME, "请先在名单里选中要录入人脸的学生。")
+            messagebox.showinfo(self._T("app_title"), self._T("msg_enroll_select"))
             return
         name = self.roster_list.get(sel[0])[2:].split("（")[0].strip()
-        if self.worker is None or not self.worker.is_alive():
-            messagebox.showinfo(APP_NAME, "请先点击“开始监测”（摄像头需打开），再点“录入人脸”。")
+        if not self.workers:
+            messagebox.showinfo(self._T("app_title"), self._T("msg_enroll_need_cam"))
             return
         if self.cfg.get("mode") != "rollcall":
-            messagebox.showinfo(APP_NAME, "请在“点名模式”下录入人脸。")
+            messagebox.showinfo(self._T("app_title"), self._T("msg_enroll_need_mode"))
             return
         self.att.start_enroll(name)
-        self._log("开始录入 %s 的人脸：请该学生正对摄像头，自动抓取样本…" % name, "info")
+        self._log(self._T("log_enroll_start", name), "info")
 
 
 # ---------------------------------------------------------------- 命令行：检测单张图片
@@ -1287,34 +1487,31 @@ def run_image(path, out):
     cfg = load_config()
     frame = _imread_any(path)
     if frame is None:
-        print("无法读取图片：%s（如果是视频请使用 --video 参数）" % path)
+        print("Cannot read image: %s (use --video for videos)" % path)
         sys.exit(1)
     engine = BehaviorEngine(cfg)
     res = engine.process(frame)
     pil = draw_frame(frame, res, cfg)
-    out = out or (os.path.splitext(path)[0] + "_检测结果.jpg")
+    out = out or (os.path.splitext(path)[0] + "_detected.jpg")
     pil.save(out, quality=92)
-    print("已保存检测结果：%s" % out)
-    print("检测到 %d 个人：" % res["faces"])
+    print("Saved: %s" % out)
+    print("People detected: %d" % res["faces"])
     for d in res["detections"]:
-        print("  %d 号：%s" % (d["fid"], "正常" if d["ok"] else "、".join(d["labels"])))
-    for g in res["global_alerts"]:
-        print("  全局警告：%s" % g)
+        print("  #%d: %s" % (d["fid"], tr(cfg, "normal") if d["ok"] else "、".join(d["labels"])))
     engine.close()
 
 
-# ---------------------------------------------------------------- 命令行：检测视频
 def run_video(path, out):
     from detector import BehaviorEngine
     cfg = load_config()
     cap = _open_video_any(path)
     if not cap.isOpened():
-        print("无法打开视频：%s" % path)
+        print("Cannot open video: %s" % path)
         sys.exit(1)
     fps = cap.get(cv2.CAP_PROP_FPS) or 15.0
     w = int(cap.get(cv2.CAP_PROP_FRAME_WIDTH))
     h = int(cap.get(cv2.CAP_PROP_FRAME_HEIGHT))
-    out = out or (os.path.splitext(path)[0] + "_检测结果.mp4")
+    out = out or (os.path.splitext(path)[0] + "_detected.mp4")
     writer = cv2.VideoWriter(out, cv2.VideoWriter_fourcc(*"mp4v"), fps, (w, h))
     engine = BehaviorEngine(cfg)
     idx = 0
@@ -1330,25 +1527,24 @@ def run_video(path, out):
         for ev in res["events"]:
             t = "%02d:%02d" % (int(sec // 60), int(sec % 60))
             if ev["event"] == "start":
-                log.append("[%s] ⚠ 发现异常：%s" % (t, ev["label"]))
+                log.append("[%s] ⚠ %s" % (t, ev["label"]))
             else:
-                log.append("[%s] ✔ 恢复正常：%s（%s）" % (t, ev["label"], ev.get("detail", "")))
+                log.append("[%s] ✔ %s（%s）" % (t, ev["label"], ev.get("detail", "")))
         idx += 1
         if idx % 60 == 0:
-            print("已处理 %d 帧（%.1f 秒）…" % (idx, idx / fps))
+            print("Processed %d frames (%.1f s)…" % (idx, idx / fps))
     cap.release()
     writer.release()
     engine.close()
-    print("已完成，结果保存在：%s" % out)
+    print("Saved: %s" % out)
     for line in log:
         print(line)
     if not log:
-        print("（全程未发现异常）")
+        print("(no anomalies detected)")
 
 
-# ---------------------------------------------------------------- 自检（供打包后验证）
+# ---------------------------------------------------------------- 自检
 def run_selftest():
-    """检查关键组件是否可用（打包 exe 后可用 --selftest 验证）。"""
     ok = True
     try:
         print("cv2:", cv2.__version__)
@@ -1359,9 +1555,9 @@ def run_selftest():
         ok = False
     try:
         att = Attendance(load_config())
-        print("点名模块 Attendance: OK（名单 %d 人）" % len(att.roster))
+        print("Attendance: OK (roster %d)" % len(att.roster))
     except Exception as e:
-        print("点名模块 Attendance: FAIL ->", e)
+        print("Attendance: FAIL ->", e)
         ok = False
     try:
         import docx
@@ -1377,24 +1573,33 @@ def run_selftest():
         ok = False
     try:
         from detector import BehaviorEngine, _pose_model_ready
-        eng = BehaviorEngine(load_config())
+        cfg = load_config()
+        eng = BehaviorEngine(cfg)
         res = eng.process(np.zeros((360, 640, 3), dtype=np.uint8))
         eng.close()
-        print("检测引擎 BehaviorEngine（模型加载+推理）: OK，faces=%d" % res["faces"])
-        print("姿态模型（埋头/转身判定用）:", "OK" if _pose_model_ready() else "缺失(自动降级，不影响其他功能)")
+        print("Engine (load+infer): OK, faces=%d" % res["faces"])
+        print("Pose model:", "OK" if _pose_model_ready() else "missing (degraded)")
     except Exception as e:
-        print("检测引擎 BehaviorEngine: FAIL ->", e)
+        print("Engine: FAIL ->", e)
+        ok = False
+    try:
+        from i18n import LANGUAGES, tr
+        for lang in LANGUAGES:
+            tr({"language": lang}, "app_title")
+        print("i18n: OK (%s)" % ", ".join(LANGUAGES.keys()))
+    except Exception as e:
+        print("i18n: FAIL ->", e)
         ok = False
     print("SELFTEST %s" % ("PASS" if ok else "FAIL"))
     sys.exit(0 if ok else 1)
 
 
 def main():
-    parser = argparse.ArgumentParser(description=APP_NAME)
-    parser.add_argument("--image", help="检测单张图片")
-    parser.add_argument("--video", help="检测视频文件")
-    parser.add_argument("--out", help="结果输出路径")
-    parser.add_argument("--selftest", action="store_true", help="组件自检")
+    parser = argparse.ArgumentParser(description="Classroom Behavior Monitor")
+    parser.add_argument("--image", help="detect a single image")
+    parser.add_argument("--video", help="detect a video file")
+    parser.add_argument("--out", help="output path")
+    parser.add_argument("--selftest", action="store_true", help="component self-check")
     args = parser.parse_args()
     if args.selftest:
         run_selftest()
