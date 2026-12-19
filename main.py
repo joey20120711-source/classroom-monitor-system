@@ -32,7 +32,7 @@ from tkinter import ttk, messagebox, filedialog
 from attendance import Attendance
 from i18n import tr, LANGUAGES
 
-APP_VERSION = "3.0.0"
+APP_VERSION = "2.0.0"
 
 if getattr(sys, "frozen", False):
     # 打包成 exe 时，配置和日志放在 exe 旁边
