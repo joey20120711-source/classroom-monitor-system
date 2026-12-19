@@ -21,6 +21,8 @@ and detect possible cheating during quizzes/exams. All processing runs **locally
 | Eyes closed + head drooping | Possibly sleeping |
 | Turning aside + mouth moving repeatedly | Possibly whispering |
 | Hand near face (not touching) + looking down or hand moving | Possibly using a phone |
+| Eating (hand at mouth + rhythmic chewing) | Eating in class |
+| Eating sneakily (head down + hand at mouth + chewing) | Sneaking food |
 | Two faces very close together | Possibly whispering / comparing answers |
 | Nobody in frame for a while | Possibly left the seat |
 
