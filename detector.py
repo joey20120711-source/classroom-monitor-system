@@ -94,8 +94,11 @@ DEFAULT_THRESHOLDS = {
     "lie_drop_ratio": 1.3,          # 脸位置比平时低几倍脸高算"趴桌"
     "lie_duration": 2.5,            # 趴桌持续多久算睡觉（秒）
     "eat_duration": 2.5,            # 吃东西持续多久算异常（秒）
-    "chew_transitions": 3,          # 近 5 秒嘴巴张合幅度越过中线的次数多少算"在嚼"
-    "chew_std_min": 0.05,           # 近 5 秒嘴巴张合幅度的波动下限（真实咀嚼幅度很小）
+    "chew_transitions": 3,          # 近 5 秒波动穿过中线的次数多少算"在嚼"
+    "chew_std_min": 0.05,           # 嘴巴张合幅度的波动下限（张嘴咀嚼时）
+    "chew_std_max": 0.15,           # 嘴巴张合幅度的波动上限（超过算说话/打哈欠）
+    "chew_pitch_min": 0.008,        # 下巴颤动幅度的波动下限（闭嘴咀嚼时）
+    "chew_pitch_max": 0.05,         # 下巴颤动幅度的波动上限（超过算点头/说话）
     "face_hidden_duration": 3.0,    # 人还在但脸不见持续多久算埋头/转身（秒）
     "leave_duration": 6.0,          # 画面内完全无人持续多久算离座（秒）
     "cooldown": 10.0,               # 同类行为结束后多久内不重复发提醒（秒）
@@ -373,8 +376,9 @@ class FaceTracker:
         if len(self.mouth_hist) >= 5:
             mouth_ratio = sum(1 for _t, v in self.mouth_hist if v) / len(self.mouth_hist)
 
-        # 咀嚼：真实咀嚼的嘴巴张合幅度很小，用"幅度的规律波动"判断
-        # （近 5 秒嘴巴张合幅度：波动够大 + 反复越过中线 = 在嚼）
+        # 咀嚼：真实吃东西大多闭着嘴嚼（嘴巴张合幅度极小），用两种信号判断：
+        #   1) 嘴巴张合幅度的规律波动（张嘴嚼）；
+        #   2) 下巴的规律微颤（闭嘴嚼时下巴仍会随咀嚼小幅规律运动）。
         self.mar_hist.append((ts, det["mar"]))
         self._prune(self.mar_hist, ts, 5.0)
         chew = False
@@ -385,7 +389,18 @@ class FaceTracker:
             std = var ** 0.5
             crosses = sum(1 for i in range(1, len(marrs))
                           if (marrs[i - 1] - mean) * (marrs[i] - mean) < 0)
-            chew = std >= th["chew_std_min"] and crosses >= th["chew_transitions"]
+            chew = th["chew_std_min"] <= std <= th["chew_std_max"] and \
+                crosses >= th["chew_transitions"]
+        if not chew and len(self.pitch_hist) >= 10 and \
+                ts - self.pitch_hist[0][0] >= 3.0:
+            prs = [p for _t, p in self.pitch_hist]
+            pmean = sum(prs) / len(prs)
+            pvar = sum((p - pmean) ** 2 for p in prs) / len(prs)
+            pstd = pvar ** 0.5
+            pcrosses = sum(1 for i in range(1, len(prs))
+                           if (prs[i - 1] - pmean) * (prs[i] - pmean) < 0)
+            chew = th["chew_pitch_min"] <= pstd <= th["chew_pitch_max"] and \
+                pcrosses >= th["chew_transitions"]
         eating = det.get("hand_mouth", False) and chew
         # 偷吃：低着头 + 手在嘴边 + 咀嚼；抬头吃 = 明显吃
         eating_sneaky = eating and delta >= th["pitch_mild_gap"]
@@ -538,7 +553,8 @@ class BehaviorEngine:
                     "leave_duration", "cooldown", "hand_touch_ratio",
                     "hand_move_std", "droop_ratio", "multi_dist_ratio", "multi_duration",
                     "lie_drop_ratio", "lie_duration", "eat_duration",
-                    "chew_transitions", "chew_std_min"):
+                    "chew_transitions", "chew_std_min", "chew_std_max",
+                    "chew_pitch_min", "chew_pitch_max"):
             th[key] = float(base.get(key, 2.0))
         return th
 
