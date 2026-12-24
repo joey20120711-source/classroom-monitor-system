@@ -40,7 +40,7 @@ models/            姿态模型文件（安装时自动补齐，离线运行必�
 ios-app/           iPhone 通知 App（SwiftUI 源码 + 中转服务器 + 导出说明）
 run.bat            一键安装依赖并启动
 detect_file.bat    把照片/录像拖上去直接检测
-UserGuide.md       完整英文使用说明
+UserGuide.md       完整使用说明（中英双语）
 ```
 
 ### 命令行用法
@@ -96,7 +96,7 @@ models/            Pose model files (filled in at install; required for offline 
 ios-app/           iPhone notification app (SwiftUI source + relay server + export guide)
 run.bat            One-click dependency install and launch
 detect_file.bat    Drag a photo/video onto it to analyze
-UserGuide.md       Full English user guide
+UserGuide.md       Full user guide (Chinese + English)
 ```
 
 ### Command line
