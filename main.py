@@ -32,7 +32,41 @@ from tkinter import ttk, messagebox, filedialog
 from attendance import Attendance
 from i18n import tr, LANGUAGES
 
-APP_VERSION = "4.2.0"
+from zoneinfo import ZoneInfo
+
+APP_VERSION = "4.3.0"
+
+# 主界面时钟的常用时区（一键切换）
+TIMEZONE_ORDER = [
+    "Asia/Shanghai", "Asia/Tokyo", "Asia/Seoul", "Asia/Singapore", "Asia/Dubai",
+    "Europe/London", "Europe/Paris", "Europe/Berlin", "America/New_York",
+    "America/Chicago", "America/Los_Angeles", "Australia/Sydney", "UTC",
+]
+ZONE_NAMES = {
+    "zh_CN": {"Asia/Shanghai": "北京", "Asia/Tokyo": "东京", "Asia/Seoul": "首尔",
+              "Asia/Singapore": "新加坡", "Asia/Dubai": "迪拜",
+              "Europe/London": "伦敦", "Europe/Paris": "巴黎",
+              "Europe/Berlin": "柏林", "America/New_York": "纽约",
+              "America/Chicago": "芝加哥", "America/Los_Angeles": "洛杉矶",
+              "Australia/Sydney": "悉尼", "UTC": "协调世界时"},
+    "zh_TW": {"Asia/Shanghai": "北京", "Asia/Tokyo": "東京", "Asia/Seoul": "首爾",
+              "Asia/Singapore": "新加坡", "Asia/Dubai": "杜拜",
+              "Europe/London": "倫敦", "Europe/Paris": "巴黎",
+              "Europe/Berlin": "柏林", "America/New_York": "紐約",
+              "America/Chicago": "芝加哥", "America/Los_Angeles": "洛杉磯",
+              "Australia/Sydney": "雪梨", "UTC": "世界協調時間"},
+    "en": {"Asia/Shanghai": "Beijing", "Asia/Tokyo": "Tokyo", "Asia/Seoul": "Seoul",
+           "Asia/Singapore": "Singapore", "Asia/Dubai": "Dubai",
+           "Europe/London": "London", "Europe/Paris": "Paris",
+           "Europe/Berlin": "Berlin", "America/New_York": "New York",
+           "America/Chicago": "Chicago", "America/Los_Angeles": "Los Angeles",
+           "Australia/Sydney": "Sydney", "UTC": "UTC"},
+}
+WEEKDAYS = {
+    "zh_CN": ["周一", "周二", "周三", "周四", "周五", "周六", "周日"],
+    "zh_TW": ["週一", "週二", "週三", "週四", "週五", "週六", "週日"],
+    "en": ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"],
+}
 
 if getattr(sys, "frozen", False):
     # 打包成 exe 时，配置和日志放在 exe 旁边
@@ -959,6 +993,15 @@ class SettingsDialog:
         chk.pack(anchor="w", padx=8, pady=(6, 0))
         ttk.Label(tab, style="Muted.TLabel", wraplength=600, justify="left",
                   text=tr(self.cfg, "set_eat_tip")).pack(anchor="w", padx=8)
+        # 沉浸模式（监测时自动隐藏右侧面板）
+        self.immersive_var = tk.BooleanVar(
+            value=bool(self.cfg.get("immersive_panel", True)))
+        chk = ttk.Checkbutton(tab, text=tr(self.cfg, "set_immersive"),
+                              variable=self.immersive_var,
+                              command=self._on_immersive)
+        chk.pack(anchor="w", padx=8, pady=(6, 0))
+        ttk.Label(tab, style="Muted.TLabel", wraplength=600, justify="left",
+                  text=tr(self.cfg, "set_immersive_tip")).pack(anchor="w", padx=8)
         # 截图文件夹
         row3 = ttk.Frame(tab)
         row3.pack(fill="x", padx=8, pady=10)
@@ -1019,6 +1062,10 @@ class SettingsDialog:
         self.cfg["eat_detection"] = bool(self.eat_var.get())
         save_config(self.cfg)
 
+    def _on_immersive(self):
+        self.cfg["immersive_panel"] = bool(self.immersive_var.get())
+        save_config(self.cfg)
+
     def _browse_log(self):
         path = filedialog.askdirectory(title=tr(self.cfg, "set_log"))
         if path:
@@ -1043,6 +1090,8 @@ class SettingsDialog:
         self.cfg["batch_size"] = 12
         self.cfg["video_frame_skip"] = 1
         self.cfg["eat_detection"] = False
+        self.cfg["immersive_panel"] = True
+        self.cfg["display_tz"] = "auto"
         self.cfg["log_dir"] = "logs"
         save_config(self.cfg)
         for key, var in self.vars.items():
@@ -1055,6 +1104,7 @@ class SettingsDialog:
         self.bs_var.set(12)
         self.vs_var.set(1)
         self.eat_var.set(False)
+        self.immersive_var.set(True)
         self.log_var.set("logs")
         if self.on_change:
             self.on_change()
@@ -1098,6 +1148,14 @@ class App:
         self.root.after(30, self._poll)
         self._log(tr(self.cfg, "log_welcome", tr(self.cfg, "app_title")), "info")
         self._log(tr(self.cfg, "log_hint_start"), "info")
+        # 时钟 / 沉浸模式 / 首次免费声明
+        self._alive = True
+        self._last_activity = time.time()
+        self.root.bind("<Motion>", self._on_activity)
+        self._clock_tick()
+        self._check_idle()
+        if not self.cfg.get("free_notice_ack"):
+            self.root.after(600, self._show_free_notice)
 
     # ---------------- 翻译助手 ----------------
     def _T(self, key, *args):
@@ -1148,7 +1206,36 @@ class App:
         # 顶部标题
         self._head_lbl = ttk.Label(right, text="%s  v%s" % (self._T("app_title"), APP_VERSION),
                                    style="Title.TLabel")
-        self._head_lbl.pack(anchor="w", pady=(2, 12))
+        self._head_lbl.pack(anchor="w", pady=(2, 10))
+
+        # 语言 + 时区（主界面直接切换）
+        rowCtl = ttk.Frame(right, style="Panel.TFrame")
+        rowCtl.pack(fill="x", pady=(0, 6))
+        self.lang_main_var = tk.StringVar(
+            value=LANGUAGES.get(self.cfg.get("language", "zh_CN"), "简体中文"))
+        self.lang_main_cmb = ttk.Combobox(rowCtl, textvariable=self.lang_main_var,
+                                          state="readonly",
+                                          values=list(LANGUAGES.values()), width=10)
+        self.lang_main_cmb.pack(side="left")
+        self.lang_main_cmb.bind("<<ComboboxSelected>>", self._on_main_lang)
+        self.tz_main_var = tk.StringVar(value="")
+        self.tz_main_cmb = ttk.Combobox(rowCtl, textvariable=self.tz_main_var,
+                                        state="readonly", width=13)
+        self.tz_main_cmb.pack(side="left", padx=(6, 0))
+        self.tz_main_cmb.bind("<<ComboboxSelected>>", self._on_main_tz)
+        self._refresh_main_controls()
+
+        # 时钟（显示所选时区的当前时间）
+        self.clock_lbl = tk.Label(right, text="--:--:--",
+                                  font=("Consolas", 17, "bold"),
+                                  bg=self.palette["panel"],
+                                  fg=self.palette["accent"], anchor="w")
+        self.clock_lbl.pack(anchor="w")
+        self.clock_zone_lbl = tk.Label(right, text="",
+                                       font=("Microsoft YaHei UI", 9),
+                                       bg=self.palette["panel"],
+                                       fg=self.palette["muted"], anchor="w")
+        self.clock_zone_lbl.pack(anchor="w", pady=(0, 10))
 
         # 模式
         lbl = ttk.Label(right, text=self._T("lbl_mode"), style="Head.TLabel")
@@ -1438,12 +1525,14 @@ class App:
             self._log(self._T("log_stopped"), "info")
             self.status_var.set(self._T("status_stopped"))
         self._status_state = None
+        self._set_panel(True)
         if hasattr(self, "status_lbl"):
             self.status_lbl.configure(bg=self.palette["panel"],
                                       fg=self.palette["muted"])
         save_config(self.cfg)
 
     def on_close(self):
+        self._alive = False
         self.stop(silent=True)
         self.root.destroy()
 
@@ -1658,6 +1747,137 @@ class App:
         if path:
             self.cam_var.set(path)
             self._log(self._T("log_video_start", path), "info")
+
+    # ---------------- 语言 / 时区 / 时钟 ----------------
+    def _refresh_main_controls(self):
+        """按当前语言刷新时区下拉的显示名（保留所选时区）。"""
+        if not hasattr(self, "tz_main_cmb"):
+            return
+        lang = self.cfg.get("language", "zh_CN")
+        names = ZONE_NAMES.get(lang, ZONE_NAMES["zh_CN"])
+        auto_txt = tr(self.cfg, "tz_auto")
+        self._tz_display_map = dict(names)
+        self._tz_display_map["auto"] = auto_txt
+        self.tz_main_cmb.configure(values=[auto_txt] + [names[z] for z in TIMEZONE_ORDER])
+        cur = self.cfg.get("display_tz", "auto")
+        self.tz_main_var.set(self._tz_display_map.get(cur, cur))
+        if hasattr(self, "lang_main_var"):
+            self.lang_main_var.set(LANGUAGES.get(lang, LANGUAGES["zh_CN"]))
+
+    def _on_main_lang(self, _ev=None):
+        code = "zh_CN"
+        for k, v in LANGUAGES.items():
+            if v == self.lang_main_var.get():
+                code = k
+        if code != self.cfg.get("language"):
+            self.cfg["language"] = code
+            save_config(self.cfg)
+            self._apply_language()
+
+    def _on_main_tz(self, _ev=None):
+        sel = self.tz_main_var.get()
+        tz = "auto"
+        for k, v in getattr(self, "_tz_display_map", {}).items():
+            if v == sel:
+                tz = k
+        self.cfg["display_tz"] = tz
+        save_config(self.cfg)
+        self._clock_tick()
+
+    def _clock_tick(self):
+        if not getattr(self, "_alive", False):
+            return
+        try:
+            tz = self.cfg.get("display_tz", "auto")
+            if tz in (None, "auto", ""):
+                now = datetime.datetime.now()
+                offs = time.strftime("%z")
+            else:
+                now = datetime.datetime.now(ZoneInfo(tz))
+                offs = now.strftime("%z")
+            off_txt = "UTC%s" % offs if offs else ""
+            lang = self.cfg.get("language", "zh_CN")
+            names = ZONE_NAMES.get(lang, ZONE_NAMES["zh_CN"])
+            weekdays = WEEKDAYS.get(lang, WEEKDAYS["zh_CN"])
+            if tz in (None, "auto", ""):
+                zone_txt = "%s (%s)" % (tr(self.cfg, "tz_auto"), off_txt)
+            else:
+                zone_txt = "%s (%s)" % (names.get(tz, tz), off_txt)
+            self.clock_lbl.configure(text=now.strftime("%H:%M:%S"))
+            self.clock_zone_lbl.configure(
+                text="%s %s · %s" % (now.strftime("%m-%d"),
+                                     weekdays[now.weekday()], zone_txt))
+        except Exception:
+            pass
+        self.root.after(1000, self._clock_tick)
+
+    # ---------------- 首次进入免费声明 ----------------
+    def _show_free_notice(self):
+        if self.cfg.get("free_notice_ack"):
+            return
+        win = tk.Toplevel(self.root)
+        win.title(tr(self.cfg, "free_notice_title"))
+        win.configure(bg=self.palette["bg"])
+        win.geometry("480x330")
+        win.resizable(False, False)
+        win.transient(self.root)
+        frm = ttk.Frame(win, padding=26)
+        frm.pack(fill="both", expand=True)
+        ttk.Label(frm, text="🎁", font=("Segoe UI Emoji", 34)).pack(pady=(4, 4))
+        ttk.Label(frm, text=tr(self.cfg, "free_notice_title"),
+                  font=("Microsoft YaHei UI", 15, "bold"),
+                  foreground=self.palette["accent"]).pack(pady=(0, 12))
+        ttk.Label(frm, text=tr(self.cfg, "free_notice_body"), wraplength=400,
+                  justify="center", font=("Microsoft YaHei UI", 11)).pack()
+        make_button(frm, tr(self.cfg, "free_notice_btn"), self._ack_free_notice,
+                    kind="primary").pack(pady=18)
+        win.protocol("WM_DELETE_WINDOW", self._ack_free_notice)
+        self._notice_win = win
+        try:
+            win.grab_set()
+        except Exception:
+            pass
+
+    def _ack_free_notice(self):
+        self.cfg["free_notice_ack"] = True
+        save_config(self.cfg)
+        try:
+            self._notice_win.destroy()
+        except Exception:
+            pass
+
+    # ---------------- 沉浸模式：右侧面板/状态栏自动隐藏 ----------------
+    def _on_activity(self, _ev=None):
+        self._last_activity = time.time()
+        if getattr(self, "_panel_hidden", False):
+            self._set_panel(True)
+
+    def _check_idle(self):
+        if not getattr(self, "_alive", False):
+            return
+        if not self.workers:
+            self._set_panel(True)
+        elif self.cfg.get("immersive_panel", True) and \
+                time.time() - getattr(self, "_last_activity", 0) > 5 and \
+                not getattr(self, "_panel_hidden", False):
+            self._set_panel(False)
+        self.root.after(1000, self._check_idle)
+
+    def _set_panel(self, show):
+        hidden = getattr(self, "_panel_hidden", False)
+        if show == (not hidden):
+            return
+        try:
+            if show:
+                self.right.pack(side="right", fill="y")
+                self.status_lbl.pack(side="bottom", fill="x")
+                self._panel_hidden = False
+            else:
+                self.right.pack_forget()
+                self.status_lbl.pack_forget()
+                self._panel_hidden = True
+        except Exception:
+            pass
 
     def _open_manual(self):
         path = os.path.join(BASE_DIR, "使用说明.md")
