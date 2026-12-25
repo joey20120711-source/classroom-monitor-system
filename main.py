@@ -34,7 +34,7 @@ from i18n import tr, LANGUAGES
 
 from zoneinfo import ZoneInfo
 
-APP_VERSION = "4.3.0"
+APP_VERSION = "4.4.0"
 
 # 主界面时钟的常用时区（一键切换）
 TIMEZONE_ORDER = [
@@ -243,6 +243,12 @@ THEMES = {
         "list_bg": "#121a2a", "list_text": "#dde6f5",
         "log_ok": "#56d364", "log_warn": "#ff7b72", "log_info": "#8b949e",
         "ghost": "#22304a", "ghost_active": "#2b3d5e", "link": "#6fa8ff",
+        "grad": ("#07142a", "#0a2f52", "#0d6b64"),
+        "glows": [("#5eead4", 0.14, 0.15, 0.55), ("#38bdf8", 0.86, 0.12, 0.5),
+                  ("#a78bfa", 0.74, 0.88, 0.55)],
+        "clock_face": "#eaf6ff", "clock_text": "#17324a",
+        "clock_border": "#9fd8d4", "hand_hour": "#16324a",
+        "hand_min": "#0ea5a5", "hand_sec": "#f43f5e",
     },
     "ocean": {
         "bg": "#0b1622", "panel": "#10202f", "card": "#15304a", "field": "#1d3f60",
@@ -253,6 +259,12 @@ THEMES = {
         "list_bg": "#0f2334", "list_text": "#dcecf5",
         "log_ok": "#56d364", "log_warn": "#ff8a80", "log_info": "#7fa3c0",
         "ghost": "#1b3550", "ghost_active": "#24506e", "link": "#63c7f2",
+        "grad": ("#04101f", "#072a52", "#0a5f78"),
+        "glows": [("#2fb0e8", 0.2, 0.16, 0.55), ("#38bdf8", 0.84, 0.12, 0.5),
+                  ("#7dd3fc", 0.7, 0.9, 0.5)],
+        "clock_face": "#eef7ff", "clock_text": "#15335c",
+        "clock_border": "#9ccfe8", "hand_hour": "#142e55",
+        "hand_min": "#0284c7", "hand_sec": "#f43f5e",
     },
     "light": {
         "bg": "#eef1f6", "panel": "#ffffff", "card": "#ffffff", "field": "#ffffff",
@@ -263,6 +275,12 @@ THEMES = {
         "list_bg": "#ffffff", "list_text": "#1b2433",
         "log_ok": "#1a7f37", "log_warn": "#c62828", "log_info": "#6a7486",
         "ghost": "#e3e8f0", "ghost_active": "#d3dae6", "link": "#1f5fd6",
+        "grad": ("#e8f0fb", "#dbe9fb", "#cde4f5"),
+        "glows": [("#2f6fe4", 0.16, 0.15, 0.6), ("#14b8a6", 0.86, 0.1, 0.5),
+                  ("#8b5cf6", 0.74, 0.9, 0.55)],
+        "clock_face": "#ffffff", "clock_text": "#1b2433",
+        "clock_border": "#b9c8dd", "hand_hour": "#1b2433",
+        "hand_min": "#2f6fe4", "hand_sec": "#d93a3a",
     },
     "violet": {
         "bg": "#17121f", "panel": "#1e1729", "card": "#2a1f3d", "field": "#382a52",
@@ -273,6 +291,12 @@ THEMES = {
         "list_bg": "#221834", "list_text": "#eee6fa",
         "log_ok": "#56d364", "log_warn": "#ff8a80", "log_info": "#a08cc0",
         "ghost": "#35264e", "ghost_active": "#463368", "link": "#c0a8ff",
+        "grad": ("#140e20", "#241640", "#33204f"),
+        "glows": [("#a678f0", 0.18, 0.15, 0.55), ("#f0abfc", 0.84, 0.12, 0.5),
+                  ("#7dd3fc", 0.72, 0.9, 0.5)],
+        "clock_face": "#f3efff", "clock_text": "#4c1d95",
+        "clock_border": "#c3aef0", "hand_hour": "#4c1d95",
+        "hand_min": "#7c3aed", "hand_sec": "#f43f5e",
     },
     "forest": {
         "bg": "#101a14", "panel": "#16241b", "card": "#1d3026", "field": "#27402f",
@@ -283,6 +307,12 @@ THEMES = {
         "list_bg": "#142019", "list_text": "#e2f0e6",
         "log_ok": "#56d364", "log_warn": "#ff8a80", "log_info": "#8fb59c",
         "ghost": "#21382a", "ghost_active": "#2f4a38", "link": "#7fd6a5",
+        "grad": ("#08130d", "#10301f", "#24502c"),
+        "glows": [("#43b581", 0.18, 0.15, 0.55), ("#a3e635", 0.84, 0.12, 0.5),
+                  ("#fbbf24", 0.72, 0.9, 0.45)],
+        "clock_face": "#effaf1", "clock_text": "#14532d",
+        "clock_border": "#9fd0ab", "hand_hour": "#14532d",
+        "hand_min": "#16a34a", "hand_sec": "#f43f5e",
     },
 }
 THEME = THEMES["dark"]
@@ -398,6 +428,73 @@ def make_button(parent, text, command, kind="ghost", **kw):
                   font=("Microsoft YaHei UI", 9, "bold"),
                   padx=10, pady=6, **kw)
     return b
+
+
+# ---------------------------------------------------------------- 渐变辉光背景（网站风格）
+def _hex_rgb(color):
+    color = color.lstrip("#")
+    if len(color) == 3:
+        color = "".join(ch * 2 for ch in color)
+    return tuple(int(color[i:i + 2], 16) for i in (0, 2, 4))
+
+
+def _lerp(c1, c2, t):
+    return tuple(int(a + (b - a) * t) for a, b in zip(c1, c2))
+
+
+def _system_light():
+    """读取 Windows 系统深浅色设置（AppsUseLightTheme）。"""
+    try:
+        import winreg
+        key = winreg.OpenKey(
+            winreg.HKEY_CURRENT_USER,
+            r"Software\Microsoft\Windows\CurrentVersion\Themes\Personalize")
+        val, _ = winreg.QueryValueEx(key, "AppsUseLightTheme")
+        winreg.CloseKey(key)
+        return bool(val)
+    except Exception:
+        return False
+
+
+def make_bg_image(w, h, palette, light=False):
+    """生成渐变+辉光背景图（模拟网站视觉风格）。"""
+    try:
+        from PIL import Image, ImageDraw
+    except Exception:
+        return None
+    grad = palette.get("grad") or (
+        (palette.get("bg", "#0e1320"), palette.get("bg", "#0e1320"),
+         palette.get("bg", "#0e1320")))
+    g = [_hex_rgb(c) for c in grad]
+    img = Image.new("RGB", (max(w, 2), max(h, 2)))
+    px = img.load()
+    for y in range(img.height):
+        ty = y / max(img.height - 1, 1)
+        top = _lerp(g[0], g[1], ty)
+        bot = _lerp(g[1], g[2], ty)
+        for x in range(0, img.width, 2):
+            tx = x / max(img.width - 1, 1)
+            col = _lerp(top, bot, tx)
+            px[x, y] = col
+            if x + 1 < img.width:
+                px[x + 1, y] = col
+    if light:
+        img = Image.eval(img, lambda v: int(255 - (255 - v) * 0.30))
+    glow = Image.new("RGBA", img.size, (0, 0, 0, 0))
+    d = ImageDraw.Draw(glow)
+    for spec in palette.get("glows", []):
+        color, fx, fy, fr = spec
+        rgb = _hex_rgb(color)
+        cx, cy = img.width * fx, img.height * fy
+        radius = min(img.width, img.height) * fr
+        for i in range(9, 0, -1):
+            alpha = int(36 * (1 - i / 10))
+            rr = radius * i / 9
+            d.ellipse((cx - rr, cy - rr, cx + rr, cy + rr),
+                      fill=rgb + (alpha,))
+    img = Image.alpha_composite(img.convert("RGBA"), glow).convert("RGB")
+    from PIL import ImageTk
+    return ImageTk.PhotoImage(img)
 
 
 # ---------------------------------------------------------------- 异常截图与裁剪
@@ -847,11 +944,23 @@ class SettingsDialog:
         self._regs = []
         self.win = tk.Toplevel(parent)
         self.win.title(tr(cfg, "set_title"))
-        self.win.geometry("700x640")
         self.palette = CURRENT_THEME["palette"]
         apply_theme(self.win, self.palette)
         self.win.configure(bg=self.palette["bg"])
+        # 尺寸自适应屏幕（小屏笔记本上按钮也能点到）
+        try:
+            sw, sh = self.win.winfo_screenwidth(), self.win.winfo_screenheight()
+            w = min(700, sw - 80)
+            h = min(600, sh - 130)
+            self.win.geometry("%dx%d+%d+%d" % (max(w, 620), max(h, 480),
+                                              (sw - w) // 2, max((sh - h) // 2 - 20, 0)))
+        except Exception:
+            self.win.geometry("680x560")
+        self.win.minsize(600, 460)
+        self.win.resizable(True, True)
         self.win.transient(parent)
+        self.win.protocol("WM_DELETE_WINDOW", self._close)
+        self.win.bind("<Escape>", lambda _e: self._close())
         try:
             self.win.grab_set()
         except Exception:
@@ -866,7 +975,7 @@ class SettingsDialog:
         self.btn_reset = make_button(btns, tr(cfg, "set_btn_reset"), self._reset,
                                      kind="ghost")
         self.btn_reset.pack(side="left")
-        self.btn_close = make_button(btns, tr(cfg, "set_btn_close"), self.win.destroy,
+        self.btn_close = make_button(btns, tr(cfg, "set_btn_close"), self._close,
                                      kind="accent")
         self.btn_close.pack(side="right")
         self.tip_label = ttk.Label(self.win, style="Muted.TLabel", wraplength=660,
@@ -1022,6 +1131,12 @@ class SettingsDialog:
         if self.on_change:
             self.on_change()
 
+    def _close(self):
+        try:
+            self.win.destroy()
+        except Exception:
+            pass
+
     def _on_sens(self, val):
         s = int(round(float(val)))
         self.cfg["sensitivity"] = s
@@ -1122,6 +1237,7 @@ class App:
             "max_faces": 20, "batch_size": 12,
             "sensitivity": 7, "sound": True, "save_snapshots": True,
             "log_dir": "logs", "language": "zh_CN"}
+        self._light = _system_light()
         self.palette = set_current_theme(self.cfg.get("theme", "dark"))
         apply_theme(root, self.palette)
         root.configure(bg=self.palette["bg"])
@@ -1168,33 +1284,266 @@ class App:
     # ---------------- 界面 ----------------
     def _build_ui(self):
         self.root.title("%s v%s" % (self._T("app_title"), APP_VERSION))
-        main = ttk.Frame(self.root, padding=(10, 8))
-        main.pack(fill="both", expand=True)
-        self.main = main
-
-        # 状态条（颜色随状态变化：绿=正常监测中，红=有报警，灰=未开始）
         self.status_var = tk.StringVar(value=self._T("status_idle"))
-        self.status_lbl = tk.Label(main, textvariable=self.status_var, anchor="w",
-                                   padx=12, pady=6, bg=self.palette["panel"],
-                                   fg=self.palette["muted"],
-                                   font=("Microsoft YaHei UI", 9, "bold"))
-        self.status_lbl.pack(side="bottom", fill="x")
         self._status_state = None
+        self._panel_hidden = False
+        self.clock_mode = bool(self.cfg.get("clock_mode", False))
+        self._bg_photo = None
 
-        left = ttk.LabelFrame(main, style="Card.TLabelframe")
-        self.video_frame_lf = left
-        left.pack(side="left", fill="both", expand=True, padx=(0, 10))
-        self.video_label = tk.Label(left, bg=self.palette["video_bg"],
+        # 全屏画布：渐变辉光背景 + 圆角卡片（网站风格）
+        self.bg_canvas = tk.Canvas(self.root, highlightthickness=0, bd=0)
+        self.bg_canvas.pack(fill="both", expand=True)
+        self.bg_canvas.bind("<Configure>", self._on_resize)
+        self._bg_img_id = None
+
+        # 视频卡（圆角卡片）
+        self.video_frame = tk.Frame(self.bg_canvas, bg=self.palette["card"])
+        self.video_label = tk.Label(self.video_frame, bg=self.palette["video_bg"],
                                     fg=self.palette["video_fg"],
                                     font=("Microsoft YaHei UI", 13))
-        self.video_label.pack(fill="both", expand=True, padx=6, pady=6)
-        self._reg(self.video_frame_lf, "video_frame")
+        self.video_label.pack(fill="both", expand=True, padx=10, pady=10)
         self.video_label.configure(text=self._T("video_placeholder"))
 
-        self.right = ttk.Frame(main, width=360, style="Panel.TFrame")
-        self.right.pack(side="right", fill="y")
-        self.right.pack_propagate(False)
+        # 右侧控制卡（圆角卡片，面板样式沿用 Panel.* 主题）
+        self.right = tk.Frame(self.bg_canvas, bg=self.palette["panel"])
         self._build_right()
+
+        # 状态条（圆角药丸，颜色随状态变化）
+        self.status_lbl = tk.Label(self.bg_canvas, textvariable=self.status_var,
+                                   anchor="w", padx=16, pady=7,
+                                   bg=self.palette["panel"],
+                                   fg=self.palette["muted"],
+                                   font=("Microsoft YaHei UI", 9, "bold"))
+
+        # 纯时钟模式卡片（网站风格：模拟钟 + 数字时间）
+        self.clock_frame = tk.Frame(self.bg_canvas, bg=self.palette["card"])
+        self.clock_canvas = tk.Canvas(self.clock_frame, bg=self.palette["card"],
+                                      highlightthickness=0, bd=0)
+        self.clock_canvas.pack(side="left", fill="both", expand=True,
+                               padx=(12, 0), pady=12)
+        clock_right = tk.Frame(self.clock_frame, bg=self.palette["card"])
+        clock_right.pack(side="right", fill="y", padx=22, pady=18)
+        self.clock_dig_lbl = tk.Label(clock_right, text="--:--:--",
+                                      font=("Consolas", 34, "bold"),
+                                      bg=self.palette["card"],
+                                      fg=self.palette["accent"], anchor="e")
+        self.clock_dig_lbl.pack(anchor="e")
+        self.clock_date_lbl = tk.Label(clock_right, text="",
+                                       font=("Microsoft YaHei UI", 12),
+                                       bg=self.palette["card"],
+                                       fg=self.palette["text"], anchor="e")
+        self.clock_date_lbl.pack(anchor="e", pady=(6, 0))
+        self.clock_tz_lbl = tk.Label(clock_right, text="",
+                                     font=("Microsoft YaHei UI", 10),
+                                     bg=self.palette["card"],
+                                     fg=self.palette["muted"], anchor="e")
+        self.clock_tz_lbl.pack(anchor="e", pady=(2, 14))
+        self.btn_clock_exit = make_button(clock_right,
+                                          self._T("btn_clock_exit"),
+                                          self._toggle_clock_mode, kind="ghost")
+        self.btn_clock_exit.pack(anchor="e")
+        self._reg(self.btn_clock_exit, "btn_clock_exit")
+
+        # 画布元素（圆角矩形 + 内嵌窗口）
+        self._rect_video = None
+        self._rect_right = None
+        self._rect_status = None
+        self._rect_clock = None
+        self._win_video = None
+        self._win_right = None
+        self._win_status = None
+        self._win_clock = None
+        self._layout()
+
+    # ---------------- 布局与背景（网站风格渐变+辉光） ----------------
+    def _on_resize(self, _ev=None):
+        if getattr(self, "_resize_job", None):
+            self.root.after_cancel(self._resize_job)
+        self._resize_job = self.root.after(220, self._do_resize)
+
+    def _do_resize(self):
+        try:
+            self._regenerate_bg()
+            self._layout()
+            if self.clock_mode:
+                self._draw_clock_face()
+        except Exception:
+            pass
+
+    def _regenerate_bg(self):
+        c = self.bg_canvas
+        w, h = max(c.winfo_width(), 320), max(c.winfo_height(), 240)
+        photo = make_bg_image(w, h, self.palette, self._light)
+        if self._bg_img_id is None:
+            self._bg_img_id = c.create_image(0, 0, anchor="nw", image=photo)
+        else:
+            c.itemconfigure(self._bg_img_id, image=photo)
+        self._bg_photo = photo
+
+    def _round_rect(self, x1, y1, x2, y2, r, **kw):
+        r = max(4, min(r, (x2 - x1) / 2, (y2 - y1) / 2))
+        pts = [x1 + r, y1, x2 - r, y1, x2, y1, x2, y1 + r, x2, y2 - r, x2, y2,
+               x2 - r, y2, x1 + r, y2, x1, y2, x1, y2 - r, x1, y1 + r, x1, y1]
+        return self.bg_canvas.create_polygon(pts, smooth=True, **kw)
+
+    def _place_card(self, rect_attr, win_attr, frame, x, y, w, h, r, fill,
+                    outline, inset):
+        c = self.bg_canvas
+        rect = getattr(self, rect_attr)
+        win = getattr(self, win_attr)
+        if rect is None:
+            rect = self._round_rect(x, y, x + w, y + h, r, fill=fill,
+                                    outline=outline, width=1)
+            setattr(self, rect_attr, rect)
+        else:
+            c.coords(rect, *self._rect_coords(x, y, w, h, r))
+        if win is None:
+            win = c.create_window(x + inset, y + inset, anchor="nw",
+                                  window=frame,
+                                  width=max(10, w - 2 * inset),
+                                  height=max(10, h - 2 * inset))
+            setattr(self, win_attr, win)
+        else:
+            c.coords(win, x + inset, y + inset)
+            c.itemconfigure(win, width=max(10, w - 2 * inset),
+                            height=max(10, h - 2 * inset))
+        c.tag_raise(win)
+        return rect, win
+
+    @staticmethod
+    def _rect_coords(x, y, w, h, r):
+        r = max(4, min(r, w / 2, h / 2))
+        return [x + r, y, x + w - r, y, x + w, y, x + w, y + r, x + w, y + h - r,
+                x + w, y + h, x + w - r, y + h, x + r, y + h, x, y + h,
+                x, y + h - r, x, y + r, x, y]
+
+    def _layout(self):
+        c = self.bg_canvas
+        if not c.winfo_exists():
+            return
+        W = max(c.winfo_width(), 480)
+        H = max(c.winfo_height(), 320)
+        m, gap = 16, 16
+        sh = 42
+        r_card = 22
+        pal = self.palette
+        hide_right = getattr(self, "_panel_hidden", False)
+        rw = 0 if hide_right else min(400, max(350, int(W * 0.30)))
+        main_x, main_y = m, m
+        main_w = W - 2 * m - (gap + rw if rw else 0)
+        main_h = H - 2 * m
+
+        if self.clock_mode:
+            # 纯时钟模式：只显示大时钟卡 + 右侧卡
+            main_h = H - 2 * m
+            self._place_card("_rect_clock", "_win_clock", self.clock_frame,
+                             main_x, main_y, main_w, main_h, r_card,
+                             pal["card"], pal["border"], r_card)
+            for name in ("_rect_clock", "_win_clock"):
+                item = getattr(self, name)
+                if item is not None:
+                    c.itemconfigure(item, state="normal")
+            self._draw_clock_face()
+            for name in ("_rect_video", "_win_video", "_rect_status", "_win_status"):
+                item = getattr(self, name)
+                if item is not None:
+                    c.itemconfigure(item, state="hidden")
+        else:
+            for name in ("_rect_clock", "_win_clock"):
+                item = getattr(self, name)
+                if item is not None:
+                    c.itemconfigure(item, state="hidden")
+            # 视频卡
+            self._place_card("_rect_video", "_win_video", self.video_frame,
+                             main_x, main_y, main_w, main_h - gap - sh,
+                             r_card, pal["card"], pal["border"], r_card)
+            for name in ("_rect_video", "_win_video"):
+                item = getattr(self, name)
+                if item is not None:
+                    c.itemconfigure(item, state="normal")
+            # 状态条
+            self._place_card("_rect_status", "_win_status", self.status_lbl,
+                             m, H - m - sh, W - 2 * m, sh, sh / 2,
+                             pal["panel"], pal["border"], 4)
+            for name in ("_rect_status", "_win_status"):
+                item = getattr(self, name)
+                if item is not None:
+                    c.itemconfigure(item, state="normal")
+        # 右侧控制卡
+        if rw:
+            self._place_card("_rect_right", "_win_right", self.right,
+                             W - m - rw, m, rw,
+                             H - 2 * m - (0 if self.clock_mode else gap + sh),
+                             r_card, pal["panel"], pal["border"], r_card)
+        for name in ("_rect_right", "_win_right"):
+            item = getattr(self, name)
+            if item is not None:
+                c.itemconfigure(item, state="hidden" if hide_right else "normal")
+
+    def _draw_clock_face(self):
+        cv = self.clock_canvas
+        cv.delete("all")
+        if not cv.winfo_exists() or not self.clock_mode:
+            return
+        w = cv.winfo_width()
+        h = cv.winfo_height()
+        if w < 60 or h < 60:
+            # 画布尚未完成布局，稍后重试
+            self.root.after(400, self._draw_clock_face)
+            return
+        size = min(w, h)
+        cx, cy = size / 2, size / 2
+        r = size / 2 - 14
+        pal = self.palette
+        cv.create_oval(cx - r - 8, cy - r - 8, cx + r + 8, cy + r + 8,
+                       outline="", fill="")
+        cv.create_oval(cx - r, cy - r, cx + r, cy + r,
+                       fill=pal.get("clock_face", "#eaf6ff"),
+                       outline=pal.get("clock_border", pal["border"]), width=2)
+        import math
+        for i in range(60):
+            ang = math.radians(i * 6 - 90)
+            major = i % 5 == 0
+            r1 = r - (12 if major else 7)
+            r2 = r - 2
+            col = pal.get("clock_text", pal["text"])
+            cv.create_line(cx + r1 * math.cos(ang), cy + r1 * math.sin(ang),
+                           cx + r2 * math.cos(ang), cy + r2 * math.sin(ang),
+                           fill=col, width=3 if major else 1)
+        self._clock_items = (cx, cy, r)
+        self._update_clock_hands()
+
+    def _update_clock_hands(self):
+        if not self.clock_mode:
+            return
+        if not getattr(self, "_clock_items", None):
+            self._draw_clock_face()
+            if not getattr(self, "_clock_items", None):
+                return
+        cv = self.clock_canvas
+        cx, cy, r = self._clock_items
+        cv.delete("hand")
+        now = getattr(self, "_now_dt", None)
+        if now is None:
+            return
+        import math
+        s = now.second + now.microsecond / 1e6
+        m = now.minute + s / 60.0
+        h = (now.hour % 12) + m / 60.0
+        pal = self.palette
+
+        def hand(angle_deg, length, width, color):
+            a = math.radians(angle_deg - 90)
+            cv.create_line(cx, cy, cx + length * math.cos(a),
+                           cy + length * math.sin(a), fill=color, width=width,
+                           capstyle="round", tags="hand")
+
+        hand(h * 30, r * 0.52, 7, pal.get("hand_hour", pal["text"]))
+        hand(m * 6, r * 0.72, 5, pal.get("hand_min", pal["text"]))
+        hand(s * 6, r * 0.82, 2, pal.get("hand_sec", pal["accent"]))
+        cv.create_oval(cx - 6, cy - 6, cx + 6, cy + 6,
+                       fill=pal.get("hand_hour", pal["text"]),
+                       outline="", tags="hand")
 
     def _build_right(self):
         """构建右侧控制面板（语言切换时销毁重建）。"""
@@ -1235,7 +1584,12 @@ class App:
                                        font=("Microsoft YaHei UI", 9),
                                        bg=self.palette["panel"],
                                        fg=self.palette["muted"], anchor="w")
-        self.clock_zone_lbl.pack(anchor="w", pady=(0, 10))
+        self.clock_zone_lbl.pack(anchor="w", pady=(0, 8))
+        # 纯时钟模式切换
+        self.clock_mode_btn = make_button(
+            right, self._T("btn_clock_exit" if self.clock_mode else "btn_clock_mode"),
+            self._toggle_clock_mode, kind="ghost")
+        self.clock_mode_btn.pack(fill="x", pady=(0, 10))
 
         # 模式
         lbl = ttk.Label(right, text=self._T("lbl_mode"), style="Head.TLabel")
@@ -1408,20 +1762,35 @@ class App:
         return ", ".join(str(c) for c in cams)
 
     def _apply_language(self):
-        """语言/主题切换：重新应用配色并重建右侧面板。"""
+        """语言/主题切换：重新应用配色、背景、布局并重建右侧面板。"""
         self.palette = set_current_theme(self.cfg.get("theme", "dark"))
         apply_theme(self.root, self.palette)
         self.root.configure(bg=self.palette["bg"])
         self._build_right()
-        self.video_frame_lf.config(text=self._T("video_frame"))
-        if hasattr(self, "video_label"):
-            self.video_label.configure(bg=self.palette["video_bg"],
-                                       fg=self.palette["video_fg"])
+        # 刷新画布上的卡片配色
+        pal = self.palette
+        if hasattr(self, "video_frame"):
+            self.video_frame.configure(bg=pal["card"])
+            self.video_label.configure(bg=pal["video_bg"], fg=pal["video_fg"])
             if not self.workers:
                 self.video_label.configure(text=self._T("video_placeholder"))
+        if hasattr(self, "right"):
+            self.right.configure(bg=pal["panel"])
+        if hasattr(self, "clock_frame"):
+            self.clock_frame.configure(bg=pal["card"])
+            self.clock_canvas.configure(bg=pal["card"])
+            self.clock_dig_lbl.configure(bg=pal["card"], fg=pal["accent"])
+            self.clock_date_lbl.configure(bg=pal["card"], fg=pal["text"])
+            self.clock_tz_lbl.configure(bg=pal["card"], fg=pal["muted"])
+            if self.clock_mode:
+                self._draw_clock_face()
         if hasattr(self, "status_lbl"):
-            self.status_lbl.configure(bg=self.palette["panel"],
-                                      fg=self.palette["muted"])
+            self.status_lbl.configure(bg=pal["panel"], fg=pal["muted"])
+        try:
+            self._regenerate_bg()
+            self._layout()
+        except Exception:
+            pass
         self.status_var.set(self._T("status_idle") if not self.workers
                             else self.status_var.get())
         self.root.title("%s v%s" % (self._T("app_title"), APP_VERSION))
@@ -1526,9 +1895,7 @@ class App:
             self.status_var.set(self._T("status_stopped"))
         self._status_state = None
         self._set_panel(True)
-        if hasattr(self, "status_lbl"):
-            self.status_lbl.configure(bg=self.palette["panel"],
-                                      fg=self.palette["muted"])
+        self._set_status_color(self.palette["panel"], self.palette["muted"])
         save_config(self.cfg)
 
     def on_close(self):
@@ -1578,9 +1945,9 @@ class App:
                     if _state != self._status_state:
                         self._status_state = _state
                         if alert:
-                            self.status_lbl.configure(bg=self.palette["red"], fg="#ffffff")
+                            self._set_status_color(self.palette["red"], "#ffffff")
                         else:
-                            self.status_lbl.configure(bg=self.palette["green"], fg="#ffffff")
+                            self._set_status_color(self.palette["green"], "#ffffff")
                 elif kind == "attend":
                     _, cam_label, name = item
                     prefix = "[%s] " % cam_label if cam_label else ""
@@ -1807,9 +2174,35 @@ class App:
             self.clock_zone_lbl.configure(
                 text="%s %s · %s" % (now.strftime("%m-%d"),
                                      weekdays[now.weekday()], zone_txt))
+            # 纯时钟模式：更新大时钟
+            self._now_dt = now
+            if self.clock_mode and hasattr(self, "clock_dig_lbl"):
+                self.clock_dig_lbl.configure(text=now.strftime("%H:%M:%S"))
+                self.clock_date_lbl.configure(
+                    text="%s-%s-%s %s" % (now.strftime("%Y"), now.strftime("%m"),
+                                          now.strftime("%d"), weekdays[now.weekday()]))
+                self.clock_tz_lbl.configure(text=zone_txt)
+                self._update_clock_hands()
         except Exception:
             pass
         self.root.after(1000, self._clock_tick)
+
+    def _toggle_clock_mode(self):
+        self.clock_mode = not self.clock_mode
+        self.cfg["clock_mode"] = self.clock_mode
+        save_config(self.cfg)
+        try:
+            self._layout()
+            if self.clock_mode:
+                self._draw_clock_face()
+        except Exception:
+            pass
+        self._clock_tick()
+        self._log(self._T("log_clock_mode_on" if self.clock_mode
+                          else "log_clock_mode_off"), "info")
+        if hasattr(self, "clock_mode_btn"):
+            self.clock_mode_btn.config(text=self._T("btn_clock_exit" if self.clock_mode
+                                                    else "btn_clock_mode"))
 
     # ---------------- 首次进入免费声明 ----------------
     def _show_free_notice(self):
@@ -1847,6 +2240,15 @@ class App:
             pass
 
     # ---------------- 沉浸模式：右侧面板/状态栏自动隐藏 ----------------
+    def _set_status_color(self, color, fg):
+        try:
+            if hasattr(self, "status_lbl"):
+                self.status_lbl.configure(bg=color, fg=fg)
+            if hasattr(self, "_rect_status") and getattr(self, "_rect_status") is not None:
+                self.bg_canvas.itemconfigure(self._rect_status, fill=color)
+        except Exception:
+            pass
+
     def _on_activity(self, _ev=None):
         self._last_activity = time.time()
         if getattr(self, "_panel_hidden", False):
@@ -1867,15 +2269,9 @@ class App:
         hidden = getattr(self, "_panel_hidden", False)
         if show == (not hidden):
             return
+        self._panel_hidden = not show
         try:
-            if show:
-                self.right.pack(side="right", fill="y")
-                self.status_lbl.pack(side="bottom", fill="x")
-                self._panel_hidden = False
-            else:
-                self.right.pack_forget()
-                self.status_lbl.pack_forget()
-                self._panel_hidden = True
+            self._layout()
         except Exception:
             pass
 
@@ -1920,8 +2316,19 @@ class App:
 
     # ---------------- 设置窗口 ----------------
     def open_settings(self):
-        SettingsDialog(self.root, self.cfg, self.mode_var,
-                       on_change=self._sync_from_settings)
+        w = getattr(self, "_settings_dialog", None)
+        if w is not None:
+            try:
+                if w.win.winfo_exists():
+                    w.win.lift()
+                    w.win.focus_force()
+                    return w
+            except Exception:
+                pass
+        w = SettingsDialog(self.root, self.cfg, self.mode_var,
+                           on_change=self._sync_from_settings)
+        self._settings_dialog = w
+        return w
 
     def _sync_from_settings(self):
         self._apply_language()
