@@ -34,7 +34,7 @@ from i18n import tr, LANGUAGES
 
 from zoneinfo import ZoneInfo
 
-APP_VERSION = "4.5.0"
+APP_VERSION = "4.5.1"
 
 # 主界面时钟的常用时区（一键切换）
 TIMEZONE_ORDER = [
@@ -1380,8 +1380,16 @@ class App:
         self.btn_clock_exit.pack(pady=(12, 0))
         self._reg(self.btn_clock_exit, "btn_clock_exit")
 
-        # 画布卡片注册表
+        # 画布卡片注册表（只创建一次，缩放只改坐标，避免 UI 错乱）
         self._cards = {}
+        self._build_card_group("video", self.palette["card"],
+                               self.palette["border"], glass=True)
+        self._build_card_group("right", self.palette["panel"],
+                               self.palette["border"], glass=True)
+        self._build_card_group("status", self.palette["panel"],
+                               self.palette["border"], glass=False)
+        self._build_card_group("clock", self.palette["card"],
+                               self.palette["border"], glass=True)
         self._layout()
 
     # ---------------- 布局与背景（网站风格渐变+辉光） ----------------
@@ -1409,98 +1417,125 @@ class App:
             c.itemconfigure(self._bg_img_id, image=photo)
         self._bg_photo = photo
 
-    def _round_rect(self, x1, y1, x2, y2, r, **kw):
-        r = max(4, min(r, (x2 - x1) / 2, (y2 - y1) / 2))
-        pts = [x1 + r, y1, x2 - r, y1, x2, y1, x2, y1 + r, x2, y2 - r, x2, y2,
-               x2 - r, y2, x1 + r, y2, x1, y2, x1, y2 - r, x1, y1 + r, x1, y1]
-        return self.bg_canvas.create_polygon(pts, smooth=True, **kw)
+    # ---- 真 1/4 圆角卡片（只创建一次，缩放只改坐标）+ 液态玻璃高光 ----
+    @staticmethod
+    def _corner_boxes(x, y, w, h, r):
+        """四角扇形框与起始角：左上90 / 右上0 / 右下270 / 左下180。"""
+        return ((x, y, 90), (x + w - 2 * r, y, 0),
+                (x + w - 2 * r, y + h - 2 * r, 270),
+                (x, y + h - 2 * r, 180))
 
-    # ---- 真 1/4 圆角（用圆弧拼接）+ 液态玻璃高光 ----
-    def _rrect_ids(self, x1, y1, x2, y2, r, fill=None, outline=None, stipple=""):
+    def _build_card_group(self, key, fill, outline, glass=True):
         c = self.bg_canvas
-        r = max(2, min(r, (x2 - x1) / 2, (y2 - y1) / 2))
-        ids = []
-        if fill is not None:
-            kw = {"fill": fill, "outline": "", "width": 0}
-            if stipple:
-                kw["stipple"] = stipple
-            ids.append(c.create_rectangle(x1 + r, y1, x2 - r, y2, **kw))
-            ids.append(c.create_rectangle(x1, y1 + r, x2, y2 - r, **kw))
-            for sx, sy, start in ((x1, y1, 90), (x2 - 2 * r, y1, 0),
-                                  (x2 - 2 * r, y2 - 2 * r, 270),
-                                  (x1, y2 - 2 * r, 180)):
-                ids.append(c.create_arc(sx, sy, sx + 2 * r, sy + 2 * r,
-                                        start=start, extent=90,
-                                        style="pieslice", **kw))
-        if outline:
-            ids.append(c.create_line(x1 + r, y1, x2 - r, y1, fill=outline))
-            ids.append(c.create_line(x1 + r, y2, x2 - r, y2, fill=outline))
-            ids.append(c.create_line(x1, y1 + r, x1, y2 - r, fill=outline))
-            ids.append(c.create_line(x2, y1 + r, x2, y2 - r, fill=outline))
-            for sx, sy, start in ((x1, y1, 90), (x2 - 2 * r, y1, 0),
-                                  (x2 - 2 * r, y2 - 2 * r, 270),
-                                  (x1, y2 - 2 * r, 180)):
-                ids.append(c.create_arc(sx, sy, sx + 2 * r, sy + 2 * r,
-                                        start=start, extent=90, style="arc",
-                                        outline=outline))
-        return ids
-
-    def _glass_sheen(self, x1, y1, x2, y2, r):
-        """液态玻璃：卡片顶部一条半透明高光（网点模拟毛玻璃反光）。"""
-        ids = self._rrect_ids(x1 + 4, y1 + 4, x2 - 4, y1 + r + 6,
-                              max(r - 6, 4), fill="#ffffff", stipple="gray50")
-        ids += self._rrect_ids(x1 + 4, y1 + 4, x1 + r * 2.6, y1 + r + 6,
-                               max(r - 6, 4), fill="#ffffff", stipple="gray25")
-        return ids
-
-    def _del_card(self, key):
-        card = self._cards.pop(key, None)
-        if not card:
-            return
-        for i in card.get("ids", []):
-            self.bg_canvas.delete(i)
-        if card.get("win"):
-            self.bg_canvas.delete(card["win"])
-
-    def _place_card(self, key, frame, x, y, w, h, r, fill, outline, inset,
-                    glass=True):
-        self._del_card(key)
-        fill_ids = self._rrect_ids(x, y, x + w, y + h, r, fill=fill)
-        ids = list(fill_ids)
+        g = {"rects": [], "arcs": [], "sheen": [], "olines": [], "oarcs": [],
+             "win": None, "fill": [], "outline": []}
+        for _ in range(2):
+            i = c.create_rectangle(0, 0, 10, 10, width=0, fill=fill, outline="")
+            g["rects"].append(i)
+            g["fill"].append(i)
+        for _ in range(4):
+            i = c.create_arc(0, 0, 10, 10, start=0, extent=90, style="pieslice",
+                             width=0, fill=fill, outline="")
+            g["arcs"].append(i)
+            g["fill"].append(i)
         if glass:
-            ids += self._glass_sheen(x, y, x + w, y + h, r)
-        ids += self._rrect_ids(x, y, x + w, y + h, r, outline=outline)
-        win = self.bg_canvas.create_window(x + inset, y + inset, anchor="nw",
-                                           window=frame,
-                                           width=max(10, w - 2 * inset),
-                                           height=max(10, h - 2 * inset))
-        self._cards[key] = {"ids": ids, "win": win, "fill": fill_ids}
-        self.bg_canvas.tag_raise(win)
-        return win
+            for _ in range(2):
+                i = c.create_rectangle(0, 0, 10, 10, width=0, fill="#ffffff",
+                                       outline="", stipple="gray50")
+                g["sheen"].append(i)
+            for _ in range(2):
+                i = c.create_arc(0, 0, 10, 10, start=0, extent=90,
+                                 style="pieslice", width=0, fill="#ffffff",
+                                 outline="", stipple="gray50")
+                g["sheen"].append(i)
+        for _ in range(4):
+            i = c.create_line(0, 0, 10, 10, fill=outline)
+            g["olines"].append(i)
+            g["outline"].append(i)
+        for _ in range(4):
+            i = c.create_arc(0, 0, 10, 10, start=0, extent=90, style="arc",
+                             outline=outline)
+            g["oarcs"].append(i)
+            g["outline"].append(i)
+        self._cards[key] = g
+        return g
+
+    def _update_card(self, key, frame, x, y, w, h, r):
+        g = self._cards.get(key)
+        if not g:
+            return
+        c = self.bg_canvas
+        r = max(4, min(r, w / 2, h / 2))
+        # 填充：两块矩形 + 四角 1/4 圆
+        c.coords(g["rects"][0], x + r, y, x + w - r, y + h)
+        c.coords(g["rects"][1], x, y + r, x + w, y + h - r)
+        for idx, (sx, sy, start) in enumerate(self._corner_boxes(x, y, w, h, r)):
+            c.coords(g["arcs"][idx], sx, sy, sx + 2 * r, sy + 2 * r)
+            c.itemconfigure(g["arcs"][idx], start=start)
+        # 玻璃高光：顶部横带（左上/右上小圆角）+ 左上光斑
+        if g["sheen"]:
+            sr = max(3, r - 8)
+            c.coords(g["sheen"][0], x + 4 + sr, y + 4, x + w - 4 - sr, y + 4 + r)
+            c.coords(g["sheen"][1], x + 4, y + 4 + sr, x + 4 + r * 2.2, y + 4 + r)
+            c.coords(g["sheen"][2], x + 4, y + 4, x + 4 + 2 * sr, y + 4 + 2 * sr)
+            c.itemconfigure(g["sheen"][2], start=90)
+            c.coords(g["sheen"][3], x + w - 4 - 2 * sr, y + 4, x + w - 4, y + 4 + 2 * sr)
+            c.itemconfigure(g["sheen"][3], start=0)
+        # 描边：4 条直线 + 4 段圆弧
+        c.coords(g["olines"][0], x + r, y, x + w - r, y)
+        c.coords(g["olines"][1], x + r, y + h, x + w - r, y + h)
+        c.coords(g["olines"][2], x, y + r, x, y + h - r)
+        c.coords(g["olines"][3], x + w, y + r, x + w, y + h - r)
+        for idx, (sx, sy, start) in enumerate(self._corner_boxes(x, y, w, h, r)):
+            c.coords(g["oarcs"][idx], sx, sy, sx + 2 * r, sy + 2 * r)
+            c.itemconfigure(g["oarcs"][idx], start=start)
+        # 内嵌窗口
+        inset = r
+        ww, wh = max(20, w - 2 * inset), max(20, h - 2 * inset)
+        if g["win"] is None:
+            g["win"] = c.create_window(x + inset, y + inset, anchor="nw",
+                                       window=frame, width=ww, height=wh)
+        else:
+            c.coords(g["win"], x + inset, y + inset)
+            c.itemconfigure(g["win"], width=ww, height=wh)
+        c.tag_raise(g["win"])
+
+    def _recolor_card(self, key, fill=None, outline=None):
+        g = self._cards.get(key)
+        if not g:
+            return
+        if fill is not None:
+            for i in g["fill"]:
+                self.bg_canvas.itemconfigure(i, fill=fill)
+        if outline is not None:
+            for i in g["outline"]:
+                self.bg_canvas.itemconfigure(i, fill=outline, outline=outline)
 
     def _layout(self):
         c = self.bg_canvas
-        if not c.winfo_exists():
+        if not c.winfo_exists() or not self._cards:
             return
-        W = max(c.winfo_width(), 480)
-        H = max(c.winfo_height(), 320)
+        W, H = c.winfo_width(), c.winfo_height()
+        if W < 200 or H < 200:
+            return   # 最小化/极小窗口时跳过，恢复后自动重排
         m, gap = 16, 16
         sh = 42
         r_card = 30
         pal = self.palette
         hide_right = getattr(self, "_panel_hidden", False)
-        rw = 0 if hide_right else min(400, max(350, int(W * 0.30)))
+        rw = 0 if hide_right else min(400, max(320, int(W * 0.30)))
+        if rw and W - 2 * m - gap - rw < 220:
+            rw = max(0, W - 2 * m - gap - 220)   # 防止视频卡被压没
         main_x, main_y = m, m
         main_w = W - 2 * m - (gap + rw if rw else 0)
         main_h = H - 2 * m
 
         if self.clock_mode:
             # 纯时钟模式：大数字时钟 + 小模拟钟（网站布局）
-            self._place_card("clock", self.clock_frame,
-                             main_x, main_y, main_w, main_h, r_card,
-                             pal["card"], pal["border"], r_card)
+            self._update_card("clock", self.clock_frame, main_x, main_y,
+                              max(main_w, 220), main_h, r_card)
             # 数字时钟字号随窗口自适应（不会太大）
-            fsize = max(46, min(72, int(main_w * 0.10)))
+            fsize = max(40, min(72, int(main_w * 0.10)))
             try:
                 self.clock_dig_lbl.configure(font=("Consolas", fsize, "bold"))
                 self.clock_sec_lbl.configure(
@@ -1509,31 +1544,29 @@ class App:
                 pass
             self._draw_clock_face()
         else:
-            self._del_card("clock")
             # 视频卡
-            self._place_card("video", self.video_frame,
-                             main_x, main_y, main_w, main_h - gap - sh,
-                             r_card, pal["card"], pal["border"], r_card)
+            self._update_card("video", self.video_frame, main_x, main_y,
+                              max(main_w, 220), max(main_h - gap - sh, 80),
+                              r_card)
             # 状态条（全圆角胶囊）
-            self._place_card("status", self.status_lbl,
-                             m, H - m - sh, W - 2 * m, sh, sh / 2,
-                             pal["panel"], pal["border"], 4, glass=False)
+            self._update_card("status", self.status_lbl,
+                              m, H - m - sh, W - 2 * m, sh, sh / 2)
         # 右侧控制卡
         if rw:
-            self._place_card("right", self.right,
-                             W - m - rw, m, rw,
-                             H - 2 * m - (0 if self.clock_mode else gap + sh),
-                             r_card, pal["panel"], pal["border"], r_card)
-        else:
-            self._del_card("right")
+            self._update_card("right", self.right, W - m - rw, m, rw,
+                              max(H - 2 * m - (0 if self.clock_mode else gap + sh), 200),
+                              r_card)
         # 可见性
+        vis_map = {"clock": self.clock_mode, "video": not self.clock_mode,
+                   "status": not self.clock_mode, "right": rw > 0}
         for key, card in self._cards.items():
-            vis = True
-            if key == "right":
-                vis = rw > 0
-            for i in card["ids"]:
-                c.itemconfigure(i, state="normal" if vis else "hidden")
-            c.itemconfigure(card["win"], state="normal" if vis else "hidden")
+            vis = vis_map.get(key, True)
+            st = "normal" if vis else "hidden"
+            for i in card["rects"] + card["arcs"] + card["sheen"] + \
+                    card["olines"] + card["oarcs"]:
+                c.itemconfigure(i, state=st)
+            if card["win"]:
+                c.itemconfigure(card["win"], state=st)
 
     def _draw_clock_face(self):
         cv = self.clock_canvas
@@ -1850,6 +1883,10 @@ class App:
         if hasattr(self, "status_lbl"):
             self.status_lbl.configure(bg=pal["panel"], fg=pal["muted"])
         try:
+            self._recolor_card("video", fill=pal["card"], outline=pal["border"])
+            self._recolor_card("right", fill=pal["panel"], outline=pal["border"])
+            self._recolor_card("status", fill=pal["panel"], outline=pal["border"])
+            self._recolor_card("clock", fill=pal["card"], outline=pal["border"])
             self._regenerate_bg()
             self._layout()
         except Exception:
