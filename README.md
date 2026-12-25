@@ -25,7 +25,7 @@ A Windows program that uses a camera to automatically detect student classroom b
 
 ### 下载安装
 
-- **免安装版**（Windows 10/11）：下载 [ClassMonitor_v4.4.0_windows_portable.zip](https://github.com/joey20120711-source/classroom-monitor-system/releases/download/v4.4.0/ClassMonitor_v4.4.0_windows_portable.zip)，解压后双击 `启动课堂监测.bat` 即可运行；
+- **免安装版**（Windows 10/11）：下载 [ClassMonitor_v4.4.1_windows_portable.zip](https://github.com/joey20120711-source/classroom-monitor-system/releases/download/v4.4.1/ClassMonitor_v4.4.1_windows_portable.zip)，解压后双击 `启动课堂监测.bat` 即可运行；
 - **源码版**：安装 Python 3.10~3.12（勾选 Add to PATH），双击 `run.bat`（自动安装依赖）。
 
 ### 目录结构
@@ -81,7 +81,7 @@ It detects behavioral cues, not the content of papers — **results are for refe
 
 ### Download & install
 
-- **Portable build** (Windows 10/11): download [ClassMonitor_v4.4.0_windows_portable.zip](https://github.com/joey20120711-source/classroom-monitor-system/releases/download/v4.4.0/ClassMonitor_v4.4.0_windows_portable.zip), unzip and double-click `启动课堂监测.bat`;
+- **Portable build** (Windows 10/11): download [ClassMonitor_v4.4.1_windows_portable.zip](https://github.com/joey20120711-source/classroom-monitor-system/releases/download/v4.4.1/ClassMonitor_v4.4.1_windows_portable.zip), unzip and double-click `启动课堂监测.bat`;
 - **From source**: install Python 3.10~3.12 (check "Add to PATH"), then double-click `run.bat` (installs dependencies automatically).
 
 ### Repository layout
