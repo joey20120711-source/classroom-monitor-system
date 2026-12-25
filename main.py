@@ -34,7 +34,7 @@ from i18n import tr, LANGUAGES
 
 from zoneinfo import ZoneInfo
 
-APP_VERSION = "4.4.0"
+APP_VERSION = "4.4.1"
 
 # 主界面时钟的常用时区（一键切换）
 TIMEZONE_ORDER = [
@@ -1304,8 +1304,32 @@ class App:
         self.video_label.pack(fill="both", expand=True, padx=10, pady=10)
         self.video_label.configure(text=self._T("video_placeholder"))
 
-        # 右侧控制卡（圆角卡片，面板样式沿用 Panel.* 主题）
+        # 右侧控制卡（圆角卡片，面板样式沿用 Panel.* 主题，内容可滚动）
         self.right = tk.Frame(self.bg_canvas, bg=self.palette["panel"])
+        self.right_canvas = tk.Canvas(self.right, bg=self.palette["panel"],
+                                      highlightthickness=0, bd=0)
+        self.right_sb = ttk.Scrollbar(self.right, orient="vertical",
+                                      command=self.right_canvas.yview)
+        self.right_inner = tk.Frame(self.right_canvas, bg=self.palette["panel"])
+        self._right_inner_id = self.right_canvas.create_window(
+            (0, 0), window=self.right_inner, anchor="nw")
+        self.right_canvas.configure(yscrollcommand=self.right_sb.set)
+        self.right_canvas.pack(side="left", fill="both", expand=True)
+        self.right_sb.pack(side="right", fill="y")
+        self.right_inner.bind("<Configure>", lambda _e: self.right_canvas.configure(
+            scrollregion=self.right_canvas.bbox("all")))
+        self.right_canvas.bind("<Configure>", lambda e: self.right_canvas.itemconfigure(
+            self._right_inner_id, width=e.width))
+
+        def _wheel(e):
+            if e.widget.winfo_class() in ("Text", "Listbox"):
+                return
+            self.right_canvas.yview_scroll(-1 * (e.delta // 120), "units")
+
+        self.right_canvas.bind("<Enter>", lambda _e: self.right_canvas.bind_all(
+            "<MouseWheel>", _wheel))
+        self.right_canvas.bind("<Leave>", lambda _e: self.right_canvas.unbind_all(
+            "<MouseWheel>"))
         self._build_right()
 
         # 状态条（圆角药丸，颜色随状态变化）
@@ -1546,11 +1570,11 @@ class App:
                        outline="", tags="hand")
 
     def _build_right(self):
-        """构建右侧控制面板（语言切换时销毁重建）。"""
-        for w in self.right.winfo_children():
+        """构建右侧控制面板（语言切换时销毁重建，内容超出可滚动）。"""
+        for w in self.right_inner.winfo_children():
             w.destroy()
         self._regs = []
-        right = self.right
+        right = self.right_inner
 
         # 顶部标题
         self._head_lbl = ttk.Label(right, text="%s  v%s" % (self._T("app_title"), APP_VERSION),
@@ -1776,6 +1800,10 @@ class App:
                 self.video_label.configure(text=self._T("video_placeholder"))
         if hasattr(self, "right"):
             self.right.configure(bg=pal["panel"])
+            if hasattr(self, "right_canvas"):
+                self.right_canvas.configure(bg=pal["panel"])
+            if hasattr(self, "right_inner"):
+                self.right_inner.configure(bg=pal["panel"])
         if hasattr(self, "clock_frame"):
             self.clock_frame.configure(bg=pal["card"])
             self.clock_canvas.configure(bg=pal["card"])
