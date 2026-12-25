@@ -37,7 +37,7 @@
 ### 2. 安装
 
 - **免安装版（推荐）**：到 [Releases 页面](https://github.com/joey20120711-source/classroom-monitor-system/releases)
-  下载 `ClassMonitor_v4.4.1_windows_portable.zip`，解压后双击 `启动课堂监测.bat`
+  下载 `ClassMonitor_v4.5.0_windows_portable.zip`，解压后双击 `启动课堂监测.bat`
   （或直接运行 `ClassMonitor.exe`）；
 - **源码版**：安装 Python 3.10~3.12（勾选 Add to PATH），双击 `run.bat`（自动装依赖）。
 
@@ -174,7 +174,7 @@ head-down while reading/writing, closing eyes while sitting upright.
 
 ### 2. Installation
 
-- **Portable (recommended):** download `ClassMonitor_v4.4.1_windows_portable.zip` from
+- **Portable (recommended):** download `ClassMonitor_v4.5.0_windows_portable.zip` from
   the [Releases page](https://github.com/joey20120711-source/classroom-monitor-system/releases),
   unzip, double-click `启动课堂监测.bat` (or run `ClassMonitor.exe`).
 - **From source:** install Python 3.10–3.12 (check "Add Python to PATH"), then run `run.bat`
