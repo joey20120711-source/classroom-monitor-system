@@ -34,7 +34,7 @@ from i18n import tr, LANGUAGES
 
 from zoneinfo import ZoneInfo
 
-APP_VERSION = "4.5.1"
+APP_VERSION = "4.6.0"
 
 # 主界面时钟的常用时区（一键切换）
 TIMEZONE_ORDER = [
@@ -1296,12 +1296,12 @@ class App:
         self.bg_canvas.bind("<Configure>", self._on_resize)
         self._bg_img_id = None
 
-        # 视频卡（圆角卡片）
+        # 视频卡（圆角卡片，画面四角同步磨圆）
         self.video_frame = tk.Frame(self.bg_canvas, bg=self.palette["card"])
         self.video_label = tk.Label(self.video_frame, bg=self.palette["video_bg"],
                                     fg=self.palette["video_fg"],
                                     font=("Microsoft YaHei UI", 13))
-        self.video_label.pack(fill="both", expand=True, padx=10, pady=10)
+        self.video_label.pack(fill="both", expand=True, padx=0, pady=0)
         self.video_label.configure(text=self._T("video_placeholder"))
 
         # 右侧控制卡（圆角卡片，面板样式沿用 Panel.* 主题，内容可滚动）
@@ -1315,11 +1315,27 @@ class App:
             (0, 0), window=self.right_inner, anchor="nw")
         self.right_canvas.configure(yscrollcommand=self.right_sb.set)
         self.right_canvas.pack(side="left", fill="both", expand=True)
-        self.right_sb.pack(side="right", fill="y")
-        self.right_inner.bind("<Configure>", lambda _e: self.right_canvas.configure(
-            scrollregion=self.right_canvas.bbox("all")))
-        self.right_canvas.bind("<Configure>", lambda e: self.right_canvas.itemconfigure(
-            self._right_inner_id, width=e.width))
+
+        def _update_scrollbar():
+            """紧凑布局下正常窗口无需滚动；仅内容超高时显示滚动条。"""
+            try:
+                bbox = self.right_canvas.bbox("all")
+                need = bool(bbox and bbox[3] > self.right_canvas.winfo_height() + 8)
+                managed = self.right_sb.winfo_manager() == "pack"
+                if need and not managed:
+                    self.right_sb.pack(side="right", fill="y")
+                elif not need and managed:
+                    self.right_sb.pack_forget()
+                    self.right_canvas.yview_moveto(0)
+            except Exception:
+                pass
+
+        self.right_inner.bind("<Configure>", lambda _e: (
+            self.right_canvas.configure(scrollregion=self.right_canvas.bbox("all")),
+            _update_scrollbar()))
+        self.right_canvas.bind("<Configure>", lambda e: (
+            self.right_canvas.itemconfigure(self._right_inner_id, width=e.width),
+            _update_scrollbar()))
 
         def _wheel(e):
             if e.widget.winfo_class() in ("Text", "Listbox"):
@@ -1387,7 +1403,7 @@ class App:
         self._build_card_group("right", self.palette["panel"],
                                self.palette["border"], glass=True)
         self._build_card_group("status", self.palette["panel"],
-                               self.palette["border"], glass=False)
+                               self.palette["border"], glass=True)
         self._build_card_group("clock", self.palette["card"],
                                self.palette["border"], glass=True)
         self._layout()
@@ -1634,85 +1650,80 @@ class App:
                        outline="", tags="hand")
 
     def _build_right(self):
-        """构建右侧控制面板（语言切换时销毁重建，内容超出可滚动）。"""
+        """构建右侧控制面板（紧凑排版：常规窗口下一屏显示完，无需滚动）。"""
         for w in self.right_inner.winfo_children():
             w.destroy()
         self._regs = []
         right = self.right_inner
 
-        # 顶部标题
-        self._head_lbl = ttk.Label(right, text="%s  v%s" % (self._T("app_title"), APP_VERSION),
-                                   style="Title.TLabel")
-        self._head_lbl.pack(anchor="w", pady=(2, 10))
+        # 时钟（时间 + 时区同行）
+        clock_row = ttk.Frame(right, style="Panel.TFrame")
+        clock_row.pack(fill="x", pady=(2, 2))
+        self.clock_lbl = tk.Label(clock_row, text="--:--:--",
+                                  font=("Consolas", 15, "bold"),
+                                  bg=self.palette["panel"],
+                                  fg=self.palette["accent"], anchor="w")
+        self.clock_lbl.pack(side="left")
+        self.clock_zone_lbl = tk.Label(clock_row, text="",
+                                       font=("Microsoft YaHei UI", 9),
+                                       bg=self.palette["panel"],
+                                       fg=self.palette["muted"], anchor="w")
+        self.clock_zone_lbl.pack(side="left", padx=(8, 0))
 
-        # 语言 + 时区（主界面直接切换）
+        # 语言 + 时区 + 纯时钟模式（同一行）
         rowCtl = ttk.Frame(right, style="Panel.TFrame")
-        rowCtl.pack(fill="x", pady=(0, 6))
+        rowCtl.pack(fill="x", pady=(4, 8))
         self.lang_main_var = tk.StringVar(
             value=LANGUAGES.get(self.cfg.get("language", "zh_CN"), "简体中文"))
         self.lang_main_cmb = ttk.Combobox(rowCtl, textvariable=self.lang_main_var,
                                           state="readonly",
-                                          values=list(LANGUAGES.values()), width=10)
+                                          values=list(LANGUAGES.values()), width=8)
         self.lang_main_cmb.pack(side="left")
         self.lang_main_cmb.bind("<<ComboboxSelected>>", self._on_main_lang)
         self.tz_main_var = tk.StringVar(value="")
         self.tz_main_cmb = ttk.Combobox(rowCtl, textvariable=self.tz_main_var,
-                                        state="readonly", width=13)
+                                        state="readonly", width=11)
         self.tz_main_cmb.pack(side="left", padx=(6, 0))
         self.tz_main_cmb.bind("<<ComboboxSelected>>", self._on_main_tz)
         self._refresh_main_controls()
-
-        # 时钟（显示所选时区的当前时间）
-        self.clock_lbl = tk.Label(right, text="--:--:--",
-                                  font=("Consolas", 17, "bold"),
-                                  bg=self.palette["panel"],
-                                  fg=self.palette["accent"], anchor="w")
-        self.clock_lbl.pack(anchor="w")
-        self.clock_zone_lbl = tk.Label(right, text="",
-                                       font=("Microsoft YaHei UI", 9),
-                                       bg=self.palette["panel"],
-                                       fg=self.palette["muted"], anchor="w")
-        self.clock_zone_lbl.pack(anchor="w", pady=(0, 8))
-        # 纯时钟模式切换
         self.clock_mode_btn = make_button(
-            right, self._T("btn_clock_exit" if self.clock_mode else "btn_clock_mode"),
+            rowCtl, self._T("btn_clock_exit" if self.clock_mode else "btn_clock_mode"),
             self._toggle_clock_mode, kind="ghost")
-        self.clock_mode_btn.pack(fill="x", pady=(0, 10))
+        self.clock_mode_btn.pack(side="left", fill="x", expand=True, padx=(6, 0))
 
-        # 模式
-        lbl = ttk.Label(right, text=self._T("lbl_mode"), style="Head.TLabel")
-        lbl.pack(anchor="w", pady=(0, 4))
+        # 模式（标签 + 单选同行）
+        mf = ttk.Frame(right, style="Panel.TFrame")
+        mf.pack(anchor="w", pady=(0, 8))
+        lbl = ttk.Label(mf, text=self._T("lbl_mode"), style="Head.TLabel")
+        lbl.pack(side="left", padx=(0, 8))
         self._reg(lbl, "lbl_mode")
         self.mode_var = tk.StringVar(value=self.cfg.get("mode", "exam"))
-        mf = ttk.Frame(right, style="Panel.TFrame")
-        mf.pack(anchor="w", pady=(0, 10))
         for val, key in (("exam", "mode_exam_strict"), ("class", "mode_class"),
                          ("rollcall", "mode_rollcall")):
             rb = ttk.Radiobutton(mf, text=self._T(key), value=val,
                                  variable=self.mode_var, command=self._on_mode,
                                  style="Panel.TRadiobutton")
-            rb.pack(side="left", padx=(0, 8))
+            rb.pack(side="left", padx=(0, 6))
             self._reg(rb, key)
 
-        # 摄像头
+        # 摄像头（输入框 + 选录像按钮同行）
         lbl = ttk.Label(right, text=self._T("lbl_camera"), style="Head.TLabel")
-        lbl.pack(anchor="w", pady=(0, 4))
+        lbl.pack(anchor="w")
         self._reg(lbl, "lbl_camera")
+        cam_row = ttk.Frame(right, style="Panel.TFrame")
+        cam_row.pack(fill="x", pady=(2, 8))
         self.cam_var = tk.StringVar(value=self._cam_text())
-        ttk.Combobox(right, textvariable=self.cam_var, width=32,
-                     values=("0", "1", "0, 1", "0, rtsp://")).pack(fill="x")
-        b = make_button(right, self._T("btn_pick_video"), self._pick_video,
+        ttk.Combobox(cam_row, textvariable=self.cam_var, width=24,
+                     values=("0", "1", "0, 1", "0, rtsp://")).pack(
+            side="left", fill="x", expand=True)
+        b = make_button(cam_row, self._T("btn_pick_video"), self._pick_video,
                         kind="ghost")
-        b.pack(anchor="w", pady=(6, 0))
+        b.pack(side="left", padx=(6, 0))
         self._reg(b, "btn_pick_video")
-        hint = ttk.Label(right, text=self._T("hint_camera"), style="PanelMuted.TLabel",
-                         wraplength=320, justify="left")
-        hint.pack(anchor="w", pady=(4, 10))
-        self._reg(hint, "hint_camera")
 
         # 按钮
         btns = ttk.Frame(right, style="Panel.TFrame")
-        btns.pack(fill="x", pady=(0, 10))
+        btns.pack(fill="x", pady=(0, 6))
         self.btn_start = make_button(btns, self._T("btn_start"), self.start,
                                      kind="primary")
         self.btn_start.pack(side="left", fill="x", expand=True, padx=(0, 4))
@@ -1722,56 +1733,55 @@ class App:
         self.btn_stop.pack(side="left", fill="x", expand=True, padx=(4, 0))
         self._reg(self.btn_stop, "btn_stop")
         self.btn_stop.config(state="disabled")
-
         btn_set = make_button(right, self._T("btn_settings"), self.open_settings,
                               kind="ghost")
-        btn_set.pack(fill="x", pady=(0, 10))
+        btn_set.pack(fill="x", pady=(0, 8))
         self._reg(btn_set, "btn_settings")
 
-        # 灵敏度
-        self.sens_label = ttk.Label(right, text=self._T("lbl_sensitivity",
-                                                        self.cfg.get("sensitivity", 7)),
+        # 灵敏度（标签 + 滑杆同行）
+        sens_row = ttk.Frame(right, style="Panel.TFrame")
+        sens_row.pack(fill="x", pady=(0, 8))
+        self.sens_label = ttk.Label(sens_row, text=self._T("lbl_sensitivity",
+                                                           self.cfg.get("sensitivity", 7)),
                                     style="Head.TLabel")
-        self.sens_label.pack(anchor="w")
+        self.sens_label.pack(side="left", padx=(0, 10))
         self.sens_var = tk.IntVar(value=int(self.cfg.get("sensitivity", 7)))
-        ttk.Scale(right, from_=1, to=10, variable=self.sens_var,
-                  command=self._on_sens, style="Panel.Horizontal.TScale").pack(
-            fill="x", pady=(4, 0))
-        hint = ttk.Label(right, text=self._T("hint_sens_scale"),
-                         style="PanelMuted.TLabel")
-        hint.pack(anchor="w", pady=(0, 10))
-        self._reg(hint, "hint_sens_scale")
+        ttk.Scale(sens_row, from_=1, to=10, variable=self.sens_var,
+                  command=self._on_sens,
+                  style="Panel.Horizontal.TScale").pack(side="left", fill="x",
+                                                        expand=True)
 
-        # 选项
+        # 选项（同行）
+        opts = ttk.Frame(right, style="Panel.TFrame")
+        opts.pack(fill="x", pady=(0, 8))
         self.sound_var = tk.BooleanVar(value=bool(self.cfg.get("sound", True)))
-        chk = ttk.Checkbutton(right, text=self._T("chk_sound"),
+        chk = ttk.Checkbutton(opts, text=self._T("chk_sound"),
                               variable=self.sound_var, command=self._on_opts,
                               style="Panel.TCheckbutton")
-        chk.pack(anchor="w")
+        chk.pack(side="left", padx=(0, 10))
         self._reg(chk, "chk_sound")
         self.snap_var = tk.BooleanVar(value=bool(self.cfg.get("save_snapshots", True)))
-        chk = ttk.Checkbutton(right, text=self._T("chk_snap"),
+        chk = ttk.Checkbutton(opts, text=self._T("chk_snap"),
                               variable=self.snap_var, command=self._on_opts,
                               style="Panel.TCheckbutton")
-        chk.pack(anchor="w", pady=(2, 10))
+        chk.pack(side="left")
         self._reg(chk, "chk_snap")
 
-        # 手机推送
+        # 手机推送（标签 + 输入框同行）
         push_cfg = self.cfg.get("push") or {}
-        lbl = ttk.Label(right, text=self._T("lbl_push"), style="Head.TLabel")
-        lbl.pack(anchor="w", pady=(0, 4))
+        push_row = ttk.Frame(right, style="Panel.TFrame")
+        push_row.pack(fill="x", pady=(0, 8))
+        lbl = ttk.Label(push_row, text=self._T("lbl_push"), style="Head.TLabel")
+        lbl.pack(side="left", padx=(0, 10))
         self._reg(lbl, "lbl_push")
         self.push_var = tk.StringVar(value=push_cfg.get("key", ""))
-        ttk.Entry(right, textvariable=self.push_var, width=32).pack(fill="x")
-        hint = ttk.Label(right, text=self._T("hint_push"),
-                         style="PanelMuted.TLabel", wraplength=320, justify="left")
-        hint.pack(anchor="w", pady=(4, 10))
-        self._reg(hint, "hint_push")
+        ttk.Entry(push_row, textvariable=self.push_var).pack(
+            side="left", fill="x", expand=True)
 
         # 点名名单（仅点名模式显示）
         self.roster_frame = ttk.LabelFrame(right, style="Card.TLabelframe")
         self._reg(self.roster_frame, "roster_frame")
-        self.roster_list = tk.Listbox(self.roster_frame, height=7,
+        self.roster_list = tk.Listbox(self.roster_frame, height=5,
                                       font=("Microsoft YaHei UI", 9),
                                       bg=self.palette["list_bg"],
                                       fg=self.palette["list_text"],
@@ -1803,8 +1813,8 @@ class App:
         # 日志
         self.log_frame = ttk.LabelFrame(right, style="Card.TLabelframe")
         self._reg(self.log_frame, "log_frame")
-        self.log_frame.pack(fill="both", expand=True, pady=(0, 10))
-        self.log_text = tk.Text(self.log_frame, height=14, state="disabled",
+        self.log_frame.pack(fill="both", expand=True, pady=(0, 8))
+        self.log_text = tk.Text(self.log_frame, height=10, state="disabled",
                                 wrap="word", font=("Consolas", 9),
                                 bg=self.palette["console_bg"],
                                 fg=self.palette["console_text"],
@@ -1842,7 +1852,7 @@ class App:
         self._reg(b, "btn_push_key")
 
         if self.cfg.get("mode") == "rollcall":
-            self.roster_frame.pack(before=self.log_frame, fill="x", pady=(0, 10))
+            self.roster_frame.pack(before=self.log_frame, fill="x", pady=(0, 8))
             self._refresh_roster()
 
     def _cam_text(self):
@@ -2083,7 +2093,7 @@ class App:
         self.root.after(30, self._poll)
 
     def _show_frames(self):
-        from PIL import ImageTk
+        from PIL import ImageTk, ImageDraw
         if not self._frames:
             return
         lw = self.video_label.winfo_width()
@@ -2095,6 +2105,21 @@ class App:
         if scale < 0.999:
             pil = pil.resize((max(1, int(pil.width * scale)),
                               max(1, int(pil.height * scale))), Image.LANCZOS)
+        # 画面四角磨成 1/4 圆：角外区域用蒙版裁掉，露出卡片底色
+        pil = pil.convert("RGB")
+        card_c = self.palette["card"]
+        w, h = pil.size
+        rr = min(30, w // 4, h // 4)
+        mask = Image.new("L", (w, h), 255)
+        md = ImageDraw.Draw(mask)
+        for x0, y0, start in ((0, 0, 180), (w - 2 * rr, 0, 270),
+                              (w - 2 * rr, h - 2 * rr, 0), (0, h - 2 * rr, 90)):
+            md.rectangle((x0, y0, x0 + 2 * rr - 1, y0 + 2 * rr - 1), fill=0)
+            md.pieslice((x0, y0, x0 + 2 * rr, y0 + 2 * rr), start, start + 90,
+                        fill=255, width=0)
+        bg = Image.new("RGB", (w, h), card_c)
+        bg.paste(pil, (0, 0), mask)
+        pil = bg
         self._tk_img = ImageTk.PhotoImage(pil)
         self.video_label.configure(image=self._tk_img, text="")
 
