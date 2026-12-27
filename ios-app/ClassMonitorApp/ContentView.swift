@@ -1,4 +1,4 @@
-// 课堂监控助手 - 主界面：异常事件列表 + 设置
+// Classroom Monitor Companion App v5.0 - Native Apple SwiftUI Interface
 import SwiftUI
 
 struct ContentView: View {
@@ -6,77 +6,100 @@ struct ContentView: View {
     @State private var showSettings = false
 
     var body: some View {
-        NavigationView {
+        NavigationStack {
             List {
-                if store.events.isEmpty {
-                    HStack {
-                        Spacer()
-                        VStack(spacing: 8) {
-                            Image(systemName: "checkmark.shield").font(.largeTitle)
-                            Text("暂无异常记录").foregroundColor(.secondary)
-                        }
-                        Spacer()
-                    }
-                    .padding(.vertical, 40)
-                } else {
-                    ForEach(store.events) { e in
+                // Live KPI Section
+                Section {
+                    HStack(spacing: 16) {
                         VStack(alignment: .leading, spacing: 4) {
-                            Text(e.label).font(.headline).foregroundColor(.red)
-                            Text("\(e.time) · 持续 \(e.duration.isEmpty ? "-" : e.duration)")
-                                .font(.subheadline).foregroundColor(.secondary)
+                            Text("課堂專注度").font(.caption).foregroundStyle(.secondary)
+                            Text("\(Int(store.state.focus_rate))%")
+                                .font(.title2.bold())
+                                .foregroundStyle(store.state.focus_rate >= 80 ? .green : .orange)
                         }
-                        .padding(.vertical, 2)
+                        Spacer()
+                        VStack(alignment: .trailing, spacing: 4) {
+                            Text("連線狀態").font(.caption).foregroundStyle(.secondary)
+                            Label(store.connected ? "即時 WebSocket" : "未連線",
+                                  systemImage: store.connected ? "bolt.horizontal.fill" : "wifi.slash")
+                                .font(.subheadline.weight(.semibold))
+                                .foregroundStyle(store.connected ? .green : .red)
+                        }
+                    }
+                    .padding(.vertical, 4)
+                }
+
+                // Remote Control Section
+                Section("遠端控制") {
+                    Picker("監測模式", selection: Binding(
+                        get: { store.state.mode },
+                        set: { store.sendCommand(action: "set_mode", mode: $0) }
+                    )) {
+                        Text("考試").tag("exam")
+                        Text("上課").tag("class")
+                        Text("點名").tag("rollcall")
+                    }
+                    .pickerStyle(.segmented)
+
+                    Button {
+                        store.sendCommand(action: store.state.paused ? "resume" : "pause")
+                    } label: {
+                        Label(store.state.paused ? "繼續監測" : "暫停監測",
+                              systemImage: store.state.paused ? "play.fill" : "pause.fill")
+                            .frame(maxWidth: .infinity)
+                    }
+                    .buttonStyle(.borderedProminent)
+                    .tint(store.state.paused ? .orange : .blue)
+                }
+
+                // Real-time Event Timeline
+                Section("即時異常時間軸 (\(store.events.count))") {
+                    if store.events.isEmpty {
+                        Text("目前一切正常").foregroundStyle(.secondary)
+                    } else {
+                        ForEach(store.events) { ev in
+                            HStack(spacing: 12) {
+                                Circle().fill(.red).frame(width: 9, height: 9)
+                                VStack(alignment: .leading, spacing: 2) {
+                                    Text(ev.label).font(.subheadline.weight(.semibold))
+                                    Text("\(ev.time)  \(ev.duration)")
+                                        .font(.caption).foregroundStyle(.secondary)
+                                }
+                            }
+                        }
                     }
                 }
             }
             .listStyle(.insetGrouped)
-            .navigationTitle("课堂监测助手")
+            .navigationTitle("課堂監控助手")
             .toolbar {
-                ToolbarItem(placement: .navigationBarLeading) {
-                    Button { store.fetch() } label: { Image(systemName: "arrow.clockwise") }
-                }
-                ToolbarItem(placement: .navigationBarTrailing) {
+                ToolbarItem(placement: .topBarTrailing) {
                     Button { showSettings = true } label: { Image(systemName: "gearshape") }
                 }
             }
             .sheet(isPresented: $showSettings) {
-                SettingsView(store: store)
-            }
-        }
-        .onAppear {
-            store.requestPermission()
-            store.start()
-        }
-    }
-}
-
-struct SettingsView: View {
-    @ObservedObject var store: EventStore
-    @Environment(\.dismiss) private var dismiss
-
-    var body: some View {
-        NavigationView {
-            Form {
-                Section(header: Text("中转服务器地址"),
-                        footer: Text("填写学校内网运行 relay_server.py 的电脑地址，例如 192.168.1.10:5000。\nApp 打开时会每 15 秒自动检查一次新异常。")) {
-                    TextField("192.168.1.10:5000", text: $store.serverURL)
-                        .keyboardType(.URL)
-                        .autocapitalization(.none)
-                }
-                if let err = store.lastError {
-                    Section {
-                        Text("连接失败：\(err)").foregroundColor(.red)
+                NavigationStack {
+                    Form {
+                        Section("中繼伺服器位址") {
+                            TextField("http://192.168.1.10:5000", text: $store.serverURL)
+                                .keyboardType(.URL)
+                                .autocapitalization(.none)
+                        }
+                    }
+                    .navigationTitle("伺服器設定")
+                    .toolbar {
+                        ToolbarItem(placement: .confirmationAction) {
+                            Button("完成") {
+                                showSettings = false
+                                store.connect()
+                            }
+                        }
                     }
                 }
-                Section(footer: Text("如需在 App 关闭时也收到提醒，建议直接把 Server酱/钉钉机器人地址填到 Windows 监测程序里，由微信/钉钉推送（无需本 App）。")) {
-                    Button("立即刷新") { store.fetch() }
-                }
             }
-            .navigationTitle("设置")
-            .toolbar {
-                ToolbarItem(placement: .confirmationAction) {
-                    Button("完成") { dismiss() }
-                }
+            .onAppear {
+                store.requestPermission()
+                store.connect()
             }
         }
     }

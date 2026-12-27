@@ -1,4 +1,3 @@
-// 课堂监控助手 - App 入口
 import SwiftUI
 
 @main

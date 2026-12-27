@@ -1,21 +1,19 @@
 @echo off
+chcp 65001 >nul
 cd /d "%~dp0"
-
 if "%~1"=="" (
-    echo.
-    echo  Usage: drag a photo or video onto this icon.
-    echo  The annotated result is saved next to the original file with "_detected" appended.
-    echo.
+    echo Drag and drop a photo or video file onto this script.
     pause
-    exit /b 1
+    exit /b
 )
-
-set "flag=--image"
-if /i "%~x1"==".mp4" set "flag=--video"
-if /i "%~x1"==".avi" set "flag=--video"
-if /i "%~x1"==".mov" set "flag=--video"
-if /i "%~x1"==".mkv" set "flag=--video"
-if /i "%~x1"==".wmv" set "flag=--video"
-
-python main.py %flag% "%~1"
+set "EXT=%~x1"
+if /i "%EXT%"==".jpg" goto IMG
+if /i "%EXT%"==".jpeg" goto IMG
+if /i "%EXT%"==".png" goto IMG
+if /i "%EXT%"==".bmp" goto IMG
+python main.py --video "%~1"
+pause
+exit /b
+:IMG
+python main.py --image "%~1"
 pause

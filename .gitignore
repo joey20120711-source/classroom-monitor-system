@@ -1,18 +1,22 @@
-# 运行生成的文件
-logs/
-faces/
-roster.csv
-*.log
+# Python & build artifacts
 __pycache__/
-*.pyc
-
-# 开发/构建产物
+*.py[cod]
+.venv/
+.build-venv/
 build/
 dist/
-vendor/
-buildenv/
-*.spec
-_tmp/
-_test/
-_pipfix.py
-*.whl
+*.zip
+*.egg-info/
+
+# User runtime data (kept local in data/)
+data/config.json
+data/roster.csv
+data/faces/
+data/logs/
+!data/.gitkeep
+
+# OS & IDE
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/
