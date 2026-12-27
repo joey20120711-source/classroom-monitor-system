@@ -1,0 +1,1343 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<title>Classroom Monitor v5.0 — Motion Promo Engine</title>
+<style>
+  * { box-sizing: border-box; margin: 0; padding: 0; -webkit-font-smoothing: antialiased; }
+  html, body {
+    width: 1280px; height: 720px; overflow: hidden;
+    background: #070611; color: #F5F5F7;
+    font-family: "Microsoft YaHei UI", "PingFang SC", "Segoe UI", system-ui, sans-serif;
+    user-select: none;
+  }
+  canvas.layer {
+    position: absolute; inset: 0; width: 1280px; height: 720px; pointer-events: none;
+  }
+  #bgCanvas { z-index: 1; }
+  #stage3d {
+    position: absolute; inset: 0; width: 1280px; height: 720px;
+    perspective: 1400px; transform-style: preserve-3d; z-index: 5;
+  }
+  #fxCanvas { z-index: 20; }
+
+  .scene {
+    position: absolute; inset: 0; width: 1280px; height: 720px;
+    opacity: 0; pointer-events: none; transform-style: preserve-3d;
+    will-change: transform, opacity;
+  }
+
+  /* Cinematic Subtitle Bar (matches reference video punchy style) */
+  #captionTop, #captionBottom {
+    position: absolute; left: 0; right: 0; text-align: center; z-index: 30;
+    pointer-events: none; font-weight: 800; letter-spacing: 1px;
+    color: #FFFFFF;
+    text-shadow: 0 4px 24px rgba(0,0,0,0.92), 0 0 18px rgba(120,160,255,0.28);
+    transition: none;
+  }
+  #captionTop { top: 36px; font-size: 44px; }
+  #captionBottom { bottom: 22px; font-size: 38px; }
+
+  /* Shared Apple Frosted Glass Surfaces */
+  .glass {
+    background: rgba(24, 24, 34, 0.78);
+    border: 1px solid rgba(255, 255, 255, 0.14);
+    box-shadow: 0 28px 80px rgba(0, 0, 0, 0.65), inset 0 1px 0 rgba(255, 255, 255, 0.12);
+    backdrop-filter: blur(20px);
+    border-radius: 18px;
+  }
+  .dots { display: flex; gap: 7px; align-items: center; }
+  .dot { width: 11px; height: 11px; border-radius: 50%; }
+  .dot.r { background: #FF5F56; } .dot.y { background: #FFBD2E; } .dot.g { background: #27C93F; }
+
+  /* ==================== SCENE 1: CHAOS LEGACY WINDOWS ==================== */
+  .chaos-win {
+    position: absolute; width: 430px; border-radius: 14px;
+    background: rgba(18, 17, 26, 0.9); border: 1px solid rgba(255, 90, 90, 0.35);
+    box-shadow: 0 22px 60px rgba(0,0,0,0.75); overflow: hidden;
+  }
+  .chaos-hdr {
+    display: flex; justify-content: space-between; align-items: center;
+    padding: 10px 14px; background: rgba(255,255,255,0.04);
+    border-bottom: 1px solid rgba(255,255,255,0.08); font-size: 13px; color: #A1A1AA;
+  }
+  .chaos-body { padding: 14px; font-size: 13px; line-height: 1.65; }
+  .err-pill {
+    display: inline-block; padding: 3px 9px; border-radius: 6px; font-size: 12px; font-weight: 700;
+    background: rgba(255, 69, 58, 0.2); color: #FF6B63; border: 1px solid rgba(255, 69, 58, 0.45);
+    margin: 3px 4px 3px 0;
+  }
+  .warn-pill {
+    display: inline-block; padding: 3px 9px; border-radius: 6px; font-size: 12px; font-weight: 700;
+    background: rgba(255, 159, 10, 0.18); color: #FFB84D; border: 1px solid rgba(255, 159, 10, 0.42);
+    margin: 3px 4px 3px 0;
+  }
+
+  /* ==================== SCENE 2: COMMAND PROMPT REVEAL ==================== */
+  .cmd-card {
+    position: absolute; left: 50%; top: 50%; width: 900px; padding: 34px 40px;
+    background: rgba(20, 20, 30, 0.88); border: 1px solid rgba(255,255,255,0.16);
+    border-radius: 26px; box-shadow: 0 40px 110px rgba(0,0,0,0.8), 0 0 80px rgba(10,132,255,0.18);
+  }
+  .cmd-head { display: flex; align-items: center; gap: 16px; margin-bottom: 22px; }
+  .cmd-avatar {
+    width: 56px; height: 56px; border-radius: 16px;
+    background: linear-gradient(135deg, #0A84FF, #30D158);
+    display: flex; align-items: center; justify-content: center;
+    box-shadow: 0 8px 28px rgba(10,132,255,0.45);
+  }
+  .cmd-input-wrap {
+    margin-top: 24px; padding: 20px 24px; border-radius: 18px;
+    background: rgba(10, 12, 20, 0.85);
+    border: 2px solid rgba(10, 132, 255, 0.65);
+    box-shadow: 0 0 36px rgba(10, 132, 255, 0.25), inset 0 0 24px rgba(10, 132, 255, 0.08);
+    display: flex; align-items: center; justify-content: space-between;
+  }
+  .cmd-text { font-size: 22px; font-weight: 700; color: #FFFFFF; letter-spacing: 0.4px; white-space: nowrap; }
+  .caret {
+    display: inline-block; width: 3px; height: 26px; background: #FF9F0A;
+    margin-left: 4px; vertical-align: middle; box-shadow: 0 0 12px #FF9F0A;
+  }
+  .cmd-go {
+    padding: 12px 24px; border-radius: 12px; font-size: 17px; font-weight: 700;
+    background: linear-gradient(135deg, #0A84FF, #0060DF); color: #FFF;
+    box-shadow: 0 8px 26px rgba(10, 132, 255, 0.5); white-space: nowrap; flex-shrink: 0;
+  }
+
+  /* ==================== SCENE 3: 3 AI PILLAR CARDS ==================== */
+  .pillar {
+    position: absolute; top: 155px; width: 356px; height: 430px; padding: 28px 26px;
+    border-radius: 24px; background: rgba(22, 22, 34, 0.84);
+    border: 1px solid rgba(255,255,255,0.16);
+    box-shadow: 0 30px 90px rgba(0,0,0,0.75);
+    display: flex; flex-direction: column; justify-content: space-between;
+  }
+  .pillar-icon {
+    width: 72px; height: 72px; border-radius: 20px;
+    display: flex; align-items: center; justify-content: center;
+    margin-bottom: 14px;
+  }
+  .pillar-title { font-size: 28px; font-weight: 800; color: #FFF; margin-bottom: 6px; }
+  .pillar-sub { font-size: 15px; font-weight: 600; opacity: 0.85; margin-bottom: 16px; }
+  .mini-card {
+    padding: 11px 14px; border-radius: 12px; background: rgba(255,255,255,0.06);
+    border: 1px solid rgba(255,255,255,0.1); font-size: 13px; color: #E4E4E7;
+    margin-top: 8px; display: flex; justify-content: space-between; align-items: center;
+  }
+  .tag-ok { color: #30D158; font-weight: 700; font-size: 12px; }
+
+  /* ==================== SCENE 4 & 5: APPLE MACOS FULL UI ==================== */
+  .mac-app {
+    position: absolute; left: 70px; top: 32px; width: 1140px; height: 590px;
+    border-radius: 20px; overflow: hidden;
+    background: #18181B; border: 1px solid rgba(255,255,255,0.16);
+    box-shadow: 0 42px 120px rgba(0,0,0,0.85), 0 0 60px rgba(10,132,255,0.14);
+    display: flex; flex-direction: column;
+  }
+  .mac-toolbar {
+    height: 52px; background: #202024; border-bottom: 1px solid #323238;
+    display: flex; align-items: center; justify-content: space-between; padding: 0 18px;
+  }
+  .mac-seg {
+    display: flex; background: #2B2B31; padding: 3px; border-radius: 10px; gap: 3px;
+  }
+  .mac-seg span {
+    padding: 6px 16px; border-radius: 7px; font-size: 13px; font-weight: 600; color: #98989D;
+  }
+  .mac-seg span.active {
+    background: #3F3F47; color: #FFF; box-shadow: 0 2px 6px rgba(0,0,0,0.35);
+  }
+  .status-pill {
+    padding: 5px 12px; border-radius: 999px; font-size: 12px; font-weight: 700;
+    background: rgba(48, 209, 88, 0.16); color: #30D158;
+  }
+  .status-pill.alert { background: rgba(255, 69, 58, 0.22); color: #FF453A; }
+  .status-pill.paused { background: rgba(255, 159, 10, 0.22); color: #FF9F0A; }
+
+  .mac-body { flex: 1; display: flex; gap: 14px; padding: 14px; background: #141417; }
+  .mac-main { flex: 1; display: flex; flex-direction: column; gap: 12px; }
+  .viewport {
+    flex: 1; position: relative; border-radius: 14px; overflow: hidden;
+    background: radial-gradient(circle at 50% 35%, #1E2436, #0D0F16);
+    border: 1px solid #2E2E36;
+  }
+  .kpi-row { display: grid; grid-template-columns: 1.5fr 1fr 1fr 1fr; gap: 10px; height: 84px; }
+  .kpi-box {
+    background: #222227; border: 1px solid #33333A; border-radius: 13px; padding: 10px 14px;
+    display: flex; flex-direction: column; justify-content: space-between;
+  }
+  .kpi-k { font-size: 11px; color: #98989D; }
+  .kpi-v { font-size: 24px; font-weight: 800; }
+
+  .mac-side { width: 292px; display: flex; flex-direction: column; gap: 10px; }
+  .side-card {
+    background: #222227; border: 1px solid #33333A; border-radius: 14px; padding: 12px 14px;
+  }
+  .apple-toggle {
+    width: 38px; height: 22px; border-radius: 11px; background: #30D158; position: relative;
+  }
+  .apple-toggle::after {
+    content: ""; position: absolute; right: 2px; top: 2px; width: 18px; height: 18px;
+    border-radius: 50%; background: #FFF;
+  }
+  .ev-item {
+    display: flex; align-items: center; gap: 8px; padding: 7px 8px; border-radius: 8px;
+    background: rgba(255,255,255,0.03); margin-top: 6px; font-size: 12px;
+  }
+  .ev-item.red { background: rgba(255,69,58,0.14); border: 1px solid rgba(255,69,58,0.35); }
+
+  /* ==================== SCENE 6: IPHONE 16 PRO WEBSOCKET PWA ==================== */
+  .iphone {
+    position: absolute; width: 320px; height: 610px; border-radius: 46px;
+    background: #1C1C20; border: 5px solid #4A4A52;
+    box-shadow: 0 38px 110px rgba(0,0,0,0.85), 0 0 70px rgba(48,209,88,0.2);
+    padding: 14px; display: flex; flex-direction: column; overflow: hidden;
+  }
+  .island {
+    width: 104px; height: 26px; border-radius: 16px; background: #000;
+    margin: 0 auto 12px; display: flex; align-items: center; justify-content: center;
+    font-size: 10px; color: #30D158; font-weight: 700;
+  }
+  .ios-card {
+    background: rgba(38, 38, 44, 0.92); border: 1px solid rgba(255,255,255,0.1);
+    border-radius: 16px; padding: 13px; margin-bottom: 10px;
+  }
+  .ios-btn {
+    width: 100%; padding: 11px; border-radius: 12px; text-align: center;
+    font-size: 14px; font-weight: 700; color: #FFF; background: #0A84FF; margin-top: 10px;
+  }
+  .ios-btn.orange { background: #FF9F0A; }
+
+  /* ==================== SCENE 7: REPORTS + GITHUB ==================== */
+  .rep-card {
+    position: absolute; width: 320px; height: 390px; border-radius: 22px; padding: 24px;
+    background: rgba(24, 24, 34, 0.92); border: 1px solid rgba(255,255,255,0.16);
+    box-shadow: 0 32px 90px rgba(0,0,0,0.78);
+  }
+  .gh-card {
+    position: absolute; left: 160px; top: 82px; width: 960px; height: 500px;
+    border-radius: 18px; overflow: hidden;
+    background: #0D1117; border: 1px solid #30363D;
+    box-shadow: 0 40px 110px rgba(0,0,0,0.85), 0 0 65px rgba(139,92,246,0.22);
+  }
+  .gh-top {
+    padding: 16px 22px; background: #161B22; border-bottom: 1px solid #30363D;
+    display: flex; justify-content: space-between; align-items: center;
+  }
+  .gh-row {
+    display: flex; justify-content: space-between; padding: 10px 22px;
+    border-bottom: 1px solid #21262D; font-size: 14px; color: #C9D1D9;
+  }
+  .gh-dl-btn {
+    padding: 10px 20px; border-radius: 10px; background: #238636; color: #FFF;
+    font-weight: 700; font-size: 14px; border: 1px solid rgba(255,255,255,0.18);
+    box-shadow: 0 0 26px rgba(46, 160, 67, 0.45);
+  }
+
+  /* ==================== SCENE 8: FINALE LOGO ==================== */
+  .finale-wrap {
+    position: absolute; inset: 0; display: flex; flex-direction: column;
+    align-items: center; justify-content: center; text-align: center;
+  }
+  .app-icon-box {
+    width: 156px; height: 156px; border-radius: 36px;
+    background: linear-gradient(145deg, #1B2338, #0D111F);
+    border: 2px solid rgba(255,255,255,0.22);
+    box-shadow: 0 24px 80px rgba(10,132,255,0.45), 0 0 110px rgba(48,209,88,0.25),
+                inset 0 2px 12px rgba(255,255,255,0.2);
+    display: flex; align-items: center; justify-content: center;
+    margin-bottom: 26px;
+  }
+</style>
+</head>
+<body>
+<canvas id="bgCanvas" class="layer" width="1280" height="720"></canvas>
+
+<div id="stage3d">
+  <!-- ==================== SCENE 1: CHAOS HOOK ==================== -->
+  <div id="scene1" class="scene">
+    <div id="cWin1" class="chaos-win" style="left:60px; top:110px;">
+      <div class="chaos-hdr"><span>传统监控窗口 #1 · 教室全景</span><span style="color:#FF453A">FPS: 3.2 卡顿</span></div>
+      <div class="chaos-body">
+        <div style="color:#71717A; margin-bottom:8px;">[09:12:04] 画面 54 人同框，CPU 占用 99%…</div>
+        <span class="err-pill">⚠ 人脸过小已丢弃 ×28</span>
+        <span class="warn-pill">⚠ 手部检测仅限 2 人</span>
+        <span class="err-pill">⚠ 离线视频时间错乱</span>
+      </div>
+    </div>
+    <div id="cWin2" class="chaos-win" style="left:440px; top:260px;">
+      <div class="chaos-hdr"><span>误报日志流 · 刷屏中</span><span style="color:#FF9F0A">217 条未处理</span></div>
+      <div class="chaos-body">
+        <div style="color:#FF6B63;">09:12:08 疑似玩手机（实际：低头写字）</div>
+        <div style="color:#FFB84D;">09:12:11 疑似睡觉（实际：托腮思考）</div>
+        <div style="color:#FF6B63;">09:12:14 追踪 ID 重置 #14 → #89</div>
+        <div style="color:#71717A;">main.py 3,000 行单文件 · 难以维护</div>
+      </div>
+    </div>
+    <div id="cWin3" class="chaos-win" style="left:790px; top:120px;">
+      <div class="chaos-hdr"><span>考勤与报表 · 手动整理</span><span style="color:#A1A1AA">无隐私保护</span></div>
+      <div class="chaos-body">
+        <span class="err-pill">✘ 无 Excel 专注度曲线</span>
+        <span class="warn-pill">✘ 原图外泄隐私风险</span>
+        <span class="err-pill">✘ 300 MB 臃肿旧包</span>
+        <div style="color:#A1A1AA; margin-top:8px;">手机端 15 秒轮询延迟，无法远程控制…</div>
+      </div>
+    </div>
+  </div>
+
+  <!-- ==================== SCENE 2: COMMAND REVEAL ==================== -->
+  <div id="scene2" class="scene">
+    <div id="cmdCard" class="cmd-card">
+      <div class="cmd-head">
+        <div class="cmd-avatar">
+          <svg width="32" height="32" viewBox="0 0 32 32" fill="none">
+            <circle cx="16" cy="16" r="11" stroke="#FFF" stroke-width="2.5"/>
+            <circle cx="16" cy="16" r="4.5" fill="#FFF"/>
+            <path d="M16 2V6M16 26V30M2 16H6M26 16H30" stroke="#FFF" stroke-width="2.2" stroke-linecap="round"/>
+          </svg>
+        </div>
+        <div>
+          <div style="font-size:22px; font-weight:800; color:#FFF;">课堂状态智能监测系统 <span style="color:#0A84FF;">v5.0</span></div>
+          <div style="font-size:14px; color:#98989D; margin-top:3px;">本地 AI 视觉中枢 · 全离线运行，视频绝不上传云端</div>
+        </div>
+      </div>
+      <div style="font-size:20px; color:#D4D4D8;">我在。开启摄像头或 RTSP，剩下的交给我。</div>
+      <div class="cmd-input-wrap">
+        <div class="cmd-text"><span id="typedCmd"></span><span class="caret"></span></div>
+        <div id="cmdGoBtn" class="cmd-go">▶ 开始监测</div>
+      </div>
+    </div>
+  </div>
+
+  <!-- ==================== SCENE 3: 3 AI ENGINES ==================== -->
+  <div id="scene3" class="scene">
+    <div id="pil1" class="pillar" style="left:66px; border-color:rgba(10,132,255,0.45);">
+      <div>
+        <div class="pillar-icon" style="background:linear-gradient(135deg,#0A84FF,#38BDF8); box-shadow:0 12px 32px rgba(10,132,255,0.45);">
+          <svg width="38" height="38" viewBox="0 0 38 38" fill="none">
+            <circle cx="19" cy="8" r="4" fill="#FFF"/>
+            <path d="M19 12V24M11 16L19 14L27 16M13 33L19 24L25 33" stroke="#FFF" stroke-width="2.8" stroke-linecap="round" stroke-linejoin="round"/>
+          </svg>
+        </div>
+        <div class="pillar-title">YOLO11-Pose</div>
+        <div class="pillar-sub" style="color:#60A5FA;">ONNX Runtime · 多人骨架引擎</div>
+        <div style="font-size:14px; color:#A1A1AA; line-height:1.6;">单次前向推理同时捕捉数十名学生 17 关键点骨架，纯 CPU 依然高帧率流畅运行。</div>
+      </div>
+      <div>
+        <div class="mini-card"><span>广角大班并发</span><span class="tag-ok">60 人同屏</span></div>
+        <div class="mini-card"><span>举手 / 趴睡 / 玩手机</span><span class="tag-ok">实时识别</span></div>
+      </div>
+    </div>
+
+    <div id="pil2" class="pillar" style="left:462px; border-color:rgba(168,85,247,0.48);">
+      <div>
+        <div class="pillar-icon" style="background:linear-gradient(135deg,#8B5CF6,#C084FC); box-shadow:0 12px 32px rgba(139,92,246,0.45);">
+          <svg width="38" height="38" viewBox="0 0 38 38" fill="none">
+            <ellipse cx="19" cy="19" rx="11" ry="14" stroke="#FFF" stroke-width="2.5"/>
+            <circle cx="15" cy="16" r="2" fill="#FFF"/><circle cx="23" cy="16" r="2" fill="#FFF"/>
+            <path d="M15 24C16.8 26 21.2 26 23 24" stroke="#FFF" stroke-width="2.2" stroke-linecap="round"/>
+          </svg>
+        </div>
+        <div class="pillar-title">MediaPipe 精度切换</div>
+        <div class="pillar-sub" style="color:#C084FC;">Lite / Full · 个人姿势基线</div>
+        <div style="font-size:14px; color:#A1A1AA; line-height:1.6;">支持 Lite 与 Full 精度自由切换，先学习每位学生正常坐姿，告别「看卷子被误报」。</div>
+      </div>
+      <div>
+        <div class="mini-card"><span>IoU + 中心距追踪</span><span class="tag-ok">15s 抗遮挡</span></div>
+        <div class="mini-card"><span>离线录像时间戳</span><span class="tag-ok">逐帧校准</span></div>
+      </div>
+    </div>
+
+    <div id="pil3" class="pillar" style="left:858px; border-color:rgba(48,209,88,0.45);">
+      <div>
+        <div class="pillar-icon" style="background:linear-gradient(135deg,#30D158,#10B981); box-shadow:0 12px 32px rgba(48,209,88,0.45);">
+          <svg width="38" height="38" viewBox="0 0 38 38" fill="none">
+            <path d="M19 4L31 9V18C31 25.5 25.8 31.8 19 34C12.2 31.8 7 25.5 7 18V9L19 4Z" stroke="#FFF" stroke-width="2.5" stroke-linejoin="round"/>
+            <path d="M14 19L17.5 22.5L25 15" stroke="#FFF" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"/>
+          </svg>
+        </div>
+        <div class="pillar-title">隐私保护模式</div>
+        <div class="pillar-sub" style="color:#4ADE80;">校园合规 · 零上传零泄露</div>
+        <div style="font-size:14px; color:#A1A1AA; line-height:1.6;">画面预览与异常截图同步开启「人脸高斯模糊」或「仅保留骨架」，彻底消除隐私顾虑。</div>
+      </div>
+      <div>
+        <div class="mini-card"><span>预览 + 截图标注</span><span class="tag-ok">同步脱敏</span></div>
+        <div class="mini-card"><span>data/ 独立存储</span><span class="tag-ok">本地加密感</span></div>
+      </div>
+    </div>
+  </div>
+
+  <!-- ==================== SCENE 4 & 5: APPLE MACOS UI HERO ==================== -->
+  <div id="scene45" class="scene">
+    <div id="macApp" class="mac-app">
+      <div class="mac-toolbar">
+        <div style="display:flex; align-items:center; gap:14px;">
+          <div class="dots"><div class="dot r"></div><div class="dot y"></div><div class="dot g"></div></div>
+          <span style="font-size:14px; font-weight:700; color:#F5F5F7;">课堂状态智能监测系统 v5.0</span>
+          <span id="macStatus" class="status-pill">● 监测中</span>
+        </div>
+        <div class="mac-seg" id="macModeSeg">
+          <span class="active" data-m="exam">考试模式</span>
+          <span data-m="class">上课模式</span>
+          <span data-m="rollcall">点名模式</span>
+        </div>
+        <div style="display:flex; gap:8px; font-size:12px; color:#98989D;">
+          <span style="padding:5px 10px; background:#2B2B31; border-radius:8px;">☾ 深色石墨</span>
+          <span style="padding:5px 10px; background:#2B2B31; border-radius:8px;">⚙ 系统设置</span>
+        </div>
+      </div>
+      <div class="mac-body">
+        <div class="mac-main">
+          <div class="viewport">
+            <canvas id="classCanvas" width="800" height="440" style="width:100%; height:100%; display:block;"></canvas>
+            <!-- Auto-cropped anomaly evidence popup (Scene 5) -->
+            <div id="cropPopup" style="position:absolute; right:18px; bottom:18px; width:236px; padding:11px; border-radius:14px; background:rgba(24,20,28,0.94); border:1.5px solid #FF453A; box-shadow:0 16px 40px rgba(255,69,58,0.35); opacity:0; transform:scale(0.85);">
+              <div style="display:flex; justify-content:space-between; font-size:11px; color:#FF6B63; font-weight:700; margin-bottom:6px;">
+                <span>📸 自动裁剪留证</span><span>09:15:24</span>
+              </div>
+              <div style="height:76px; border-radius:9px; background:linear-gradient(135deg,#2A1B24,#17141F); display:flex; align-items:center; justify-content:center; border:1px solid rgba(255,69,58,0.35); position:relative;">
+                <span style="font-size:12px; color:#F5F5F7; font-weight:700;">#08 深度低头 (2.6s)</span>
+                <span style="position:absolute; right:6px; bottom:5px; font-size:10px; color:#30D158; background:rgba(0,0,0,0.65); padding:2px 6px; border-radius:5px;">已脱敏</span>
+              </div>
+            </div>
+          </div>
+          <div class="kpi-row">
+            <div class="kpi-box">
+              <div style="display:flex; justify-content:space-between; align-items:center;">
+                <span class="kpi-k">课堂专注度</span>
+                <span id="kpiFocusNum" style="font-size:17px; font-weight:800; color:#30D158;">96%</span>
+              </div>
+              <canvas id="sparkCanvas" width="220" height="36" style="width:100%; height:36px;"></canvas>
+            </div>
+            <div class="kpi-box"><span class="kpi-k">检测人数</span><span class="kpi-v" style="color:#F5F5F7;">48</span></div>
+            <div class="kpi-box"><span class="kpi-k">异常次数</span><span id="kpiAlertNum" class="kpi-v" style="color:#FF453A;">0</span></div>
+            <div class="kpi-box"><span class="kpi-k">帧率 · YOLO11</span><span class="kpi-v" style="color:#0A84FF;">28.4</span></div>
+          </div>
+        </div>
+        <div class="mac-side">
+          <div class="side-card">
+            <div style="display:flex; gap:8px;">
+              <div style="flex:1; padding:9px; border-radius:10px; background:#FF453A; color:#FFF; font-weight:700; text-align:center; font-size:13px;">停止监测</div>
+              <div style="width:68px; padding:9px; border-radius:10px; background:#2E2E36; color:#FFF; font-weight:600; text-align:center; font-size:13px;">暂停</div>
+            </div>
+            <div style="margin-top:10px; font-size:11px; color:#98989D;">隐私保护模式（实时生效）</div>
+            <div class="mac-seg" id="macPrivSeg" style="margin-top:6px;">
+              <span class="active" data-p="off" style="flex:1; text-align:center; padding:5px 4px; font-size:12px;">关闭</span>
+              <span data-p="blur" style="flex:1; text-align:center; padding:5px 4px; font-size:12px;">人脸模糊</span>
+              <span data-p="skel" style="flex:1; text-align:center; padding:5px 4px; font-size:12px;">仅骨架</span>
+            </div>
+            <div style="display:flex; justify-content:space-between; align-items:center; margin-top:10px; font-size:12px;">
+              <span>声音提醒 / 自动截图</span><div class="apple-toggle"></div>
+            </div>
+          </div>
+          <div class="side-card" style="flex:1; display:flex; flex-direction:column;">
+            <div style="font-size:12px; font-weight:700; color:#F5F5F7; margin-bottom:4px;">实时事件流</div>
+            <div class="ev-item"><span style="color:#30D158;">●</span><span>[09:00:05] YOLO11-Pose 已就绪</span></div>
+            <div class="ev-item"><span style="color:#30D158;">●</span><span>[09:04:12] #07 低头书写（正常）</span></div>
+            <div class="ev-item"><span style="color:#30D158;">●</span><span>[09:08:30] #22 托腮思考（正常）</span></div>
+            <div id="liveAlertItem" class="ev-item red" style="opacity:0; transform:translateY(10px);">
+              <span style="color:#FF453A;">▲</span><span style="color:#FF8B84; font-weight:700;">[09:15:24] #08 深度低头 (2.6s)</span>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- ==================== SCENE 6: WEBSOCKET DESKTOP <-> PHONE ==================== -->
+  <div id="scene6" class="scene">
+    <!-- Left miniature tilted desktop mirror -->
+    <div id="s6Desk" class="glass" style="position:absolute; left:72px; top:148px; width:560px; height:380px; padding:18px; display:flex; flex-direction:column; justify-content:space-between;">
+      <div style="display:flex; justify-content:space-between; align-items:center;">
+        <div class="dots"><div class="dot r"></div><div class="dot y"></div><div class="dot g"></div></div>
+        <span style="font-size:14px; font-weight:700;">教室电脑端 · Windows</span>
+        <span id="s6DeskBadge" class="status-pill">● 监测中</span>
+      </div>
+      <div style="flex:1; margin:14px 0; border-radius:14px; background:radial-gradient(circle at 40% 40%, #1C263B, #0D1018); border:1px solid rgba(255,255,255,0.1); padding:18px; display:flex; flex-direction:column; justify-content:space-between;">
+        <div style="display:flex; justify-content:space-between; align-items:center;">
+          <span style="font-size:13px; color:#98989D;">当前运行模式</span>
+          <span id="s6DeskMode" style="font-size:15px; font-weight:800; color:#0A84FF;">考试模式（严格）</span>
+        </div>
+        <div style="font-size:13px; color:#A1A1AA; line-height:1.8;">
+          <div>• WebSocket 双向通道：<span style="color:#30D158; font-weight:700;">已连接 /ws/desktop</span></div>
+          <div>• 实时推播延迟：<span style="color:#38BDF8; font-weight:700;">&lt; 15 ms</span></div>
+          <div>• 最新指令：<span id="s6DeskCmd" style="color:#F5F5F7;">实时同步中…</span></div>
+        </div>
+      </div>
+      <div style="font-size:12px; color:#71717A;">无需公网上传 · 校园局域网直连</div>
+    </div>
+
+    <!-- Right 3D iPhone 16 Pro Companion PWA / SwiftUI App -->
+    <div id="s6Phone" class="iphone" style="right:126px; top:48px;">
+      <div class="island">● WS 实时</div>
+      <div style="display:flex; justify-content:space-between; align-items:center; padding:0 6px 10px;">
+        <span style="font-size:19px; font-weight:800;">课堂监控助手</span>
+        <span style="font-size:11px; color:#30D158; font-weight:700; background:rgba(48,209,88,0.16); padding:4px 9px; border-radius:99px;">PWA / iOS</span>
+      </div>
+      <div class="ios-card" style="display:flex; justify-content:space-between;">
+        <div><div style="font-size:11px; color:#98989D;">课堂专注度</div><div style="font-size:24px; font-weight:800; color:#30D158;">94%</div></div>
+        <div style="text-align:right;"><div style="font-size:11px; color:#98989D;">电脑端</div><div style="font-size:15px; font-weight:700; color:#30D158; margin-top:6px;">● 在线</div></div>
+      </div>
+      <div class="ios-card">
+        <div style="font-size:11px; color:#98989D; margin-bottom:8px;">远程控制</div>
+        <div class="mac-seg" id="phoneModeSeg">
+          <span class="active" data-m="exam" style="flex:1; text-align:center; padding:6px 4px; font-size:12px;">考试</span>
+          <span data-m="class" style="flex:1; text-align:center; padding:6px 4px; font-size:12px;">上课</span>
+          <span data-m="rollcall" style="flex:1; text-align:center; padding:6px 4px; font-size:12px;">点名</span>
+        </div>
+        <div id="phonePauseBtn" class="ios-btn">⏸ 暂停监测</div>
+      </div>
+      <div class="ios-card" style="flex:1;">
+        <div style="font-size:12px; font-weight:700; margin-bottom:8px;">实时异常时间轴</div>
+        <div class="ev-item red"><span style="color:#FF453A;">●</span><div><div style="font-weight:700; color:#FFF;">#08 深度低头</div><div style="font-size:10px; color:#98989D;">09:15:24 · 2.6 秒</div></div></div>
+        <div class="ev-item"><span style="color:#0A84FF;">●</span><div><div style="font-weight:600;">课堂开始监测</div><div style="font-size:10px; color:#98989D;">09:00:00 · 48 人</div></div></div>
+      </div>
+    </div>
+  </div>
+
+  <!-- ==================== SCENE 7: REPORTS + GITHUB ==================== -->
+  <div id="scene7" class="scene">
+    <!-- Part A: 3 Automated Report Cards -->
+    <div id="repGroup" style="position:absolute; inset:0; transform-style:preserve-3d;">
+      <div id="rep1" class="rep-card" style="left:110px; top:135px; border-color:rgba(48,209,88,0.5);">
+        <div style="font-size:13px; color:#30D158; font-weight:800; letter-spacing:1px;">EXCEL REPORT · .XLSX</div>
+        <div style="font-size:24px; font-weight:800; margin:8px 0 14px;">专注度曲线与考勤表</div>
+        <div style="height:110px; border-radius:12px; background:rgba(48,209,88,0.08); border:1px solid rgba(48,209,88,0.28); padding:12px;">
+          <svg width="100%" height="100%" viewBox="0 0 240 80">
+            <polyline fill="none" stroke="#30D158" stroke-width="3" points="5,20 45,15 85,26 125,18 165,38 205,22 235,14"/>
+            <circle cx="165" cy="38" r="5" fill="#FF453A"/>
+          </svg>
+        </div>
+        <div class="mini-card"><span>已签到 46 / 48</span><span class="tag-ok">红绿着色</span></div>
+        <div class="mini-card"><span>原生折线图表</span><span class="tag-ok">自动嵌入</span></div>
+      </div>
+
+      <div id="rep2" class="rep-card" style="left:480px; top:115px; border-color:rgba(10,132,255,0.55);">
+        <div style="font-size:13px; color:#38BDF8; font-weight:800; letter-spacing:1px;">PDF REPORT · .PDF</div>
+        <div style="font-size:24px; font-weight:800; margin:8px 0 14px;">极简矢量分析报告</div>
+        <div style="height:110px; border-radius:12px; background:rgba(10,132,255,0.08); border:1px solid rgba(10,132,255,0.3); padding:14px; font-size:12px; color:#D4D4D8; line-height:1.8;">
+          <div>平均专注度：<b style="color:#38BDF8;">94.6%</b></div>
+          <div>异常行为总计：<b>3 笔</b></div>
+          <div>出勤率：<b>95.8%</b></div>
+        </div>
+        <div class="mini-card"><span>高清矢量排版</span><span class="tag-ok">一键打印</span></div>
+        <div class="mini-card"><span>完整时间轴明细</span><span class="tag-ok">自动归档</span></div>
+      </div>
+
+      <div id="rep3" class="rep-card" style="left:850px; top:135px; border-color:rgba(168,85,247,0.5);">
+        <div style="font-size:13px; color:#C084FC; font-weight:800; letter-spacing:1px;">WORD REPORT · .DOCX</div>
+        <div style="font-size:24px; font-weight:800; margin:8px 0 14px;">异常截图复核文档</div>
+        <div style="height:110px; border-radius:12px; background:rgba(168,85,247,0.08); border:1px solid rgba(168,85,247,0.3); padding:14px; display:flex; align-items:center; justify-content:center; gap:8px; color:#C084FC; font-weight:700;">
+          <svg width="22" height="22" viewBox="0 0 24 24" fill="none"><rect x="3" y="4" width="18" height="16" rx="3" stroke="#C084FC" stroke-width="2"/><circle cx="9" cy="10" r="2" fill="#C084FC"/><path d="M4 17L10 12L14 15L17 13L20 17" stroke="#C084FC" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>
+          <span>自动附带异常人物裁剪图</span>
+        </div>
+        <div class="mini-card"><span>支持脱敏截图</span><span class="tag-ok">隐私合规</span></div>
+        <div class="mini-card"><span>课后自动弹出</span><span class="tag-ok">零手动整理</span></div>
+      </div>
+    </div>
+
+    <!-- Part B: GitHub Open Source & Portable Release Card -->
+    <div id="ghCard" class="gh-card" style="opacity:0;">
+      <div class="gh-top">
+        <div style="display:flex; align-items:center; gap:12px;">
+          <span style="font-size:18px; font-weight:800; color:#58A6FF;">joey20120711-source / classroom-monitor-system</span>
+          <span style="font-size:12px; padding:3px 9px; border-radius:99px; border:1px solid #30363D; color:#8B949E;">Public</span>
+          <span style="font-size:12px; padding:3px 9px; border-radius:99px; background:rgba(48,209,88,0.16); color:#30D158; font-weight:700;">v5.0.0 Latest</span>
+        </div>
+        <div id="ghDlBtn" class="gh-dl-btn">⬇ 下载免安装版 (167 MB)</div>
+      </div>
+      <div class="gh-row"><span>📁 <b>core/</b></span><span style="color:#8B949E;">YOLO11-Pose · MediaPipe Lite/Full · 隐私滤镜 · 追踪器</span><span style="color:#30D158;">modular</span></div>
+      <div class="gh-row"><span>📁 <b>ui/</b></span><span style="color:#8B949E;">Apple macOS 浅/深双主题 · 分段控件 · 专注度曲线</span><span style="color:#38BDF8;">Apple UI</span></div>
+      <div class="gh-row"><span>📁 <b>services/</b></span><span style="color:#8B949E;">Excel/PDF/Word 自动报表 · GitHub 一键更新</span><span style="color:#C084FC;">auto-update</span></div>
+      <div class="gh-row"><span>📁 <b>locales/</b></span><span style="color:#8B949E;">zh_TW.json · zh_CN.json · en.json 外部化多语言</span><span style="color:#FFB84D;">JSON i18n</span></div>
+      <div class="gh-row"><span>📁 <b>ios-app/</b></span><span style="color:#8B949E;">FastAPI WebSocket 中继 · PWA 网页端 · SwiftUI App</span><span style="color:#30D158;">realtime</span></div>
+      <div class="gh-row"><span>📁 <b>data/</b></span><span style="color:#8B949E;">程序与数据彻底分离 · 升级软件永不丢失历史记录</span><span style="color:#58A6FF;">safe upgrade</span></div>
+      <div class="gh-row" style="border-bottom:0; background:rgba(35,134,54,0.12);">
+        <span>📦 <b>ClassMonitor-Windows-v5.0.0.zip</b></span>
+        <span style="color:#3FB950; font-weight:700;">瘦身 44% · 双击 啟動課堂監測.bat 免安装即用</span>
+        <span id="ghCheck" style="color:#3FB950; font-weight:800;">✓ GitHub Actions</span>
+      </div>
+    </div>
+  </div>
+
+  <!-- ==================== SCENE 8: FINALE LOGO LOCKUP ==================== -->
+  <div id="scene8" class="scene">
+    <div class="finale-wrap">
+      <div id="finaleIcon" class="app-icon-box">
+        <svg width="92" height="92" viewBox="0 0 92 92" fill="none">
+          <defs>
+            <linearGradient id="lg1" x1="8" y1="8" x2="84" y2="84" gradientUnits="userSpaceOnUse">
+              <stop offset="0%" stop-color="#0A84FF"/>
+              <stop offset="50%" stop-color="#38BDF8"/>
+              <stop offset="100%" stop-color="#30D158"/>
+            </linearGradient>
+          </defs>
+          <rect x="12" y="18" width="68" height="56" rx="22" stroke="url(#lg1)" stroke-width="6.5"/>
+          <circle cx="46" cy="46" r="14" stroke="#FFFFFF" stroke-width="5"/>
+          <circle cx="46" cy="46" r="5.5" fill="#30D158"/>
+          <line x1="46" y1="6" x2="46" y2="18" stroke="#FFFFFF" stroke-width="5" stroke-linecap="round"/>
+          <line x1="46" y1="74" x2="46" y2="86" stroke="#FFFFFF" stroke-width="5" stroke-linecap="round"/>
+        </svg>
+      </div>
+      <div id="finaleTitle" style="font-size:54px; font-weight:800; letter-spacing:2px; color:#FFFFFF; text-shadow:0 8px 36px rgba(10,132,255,0.45);">课堂状态智能监测系统</div>
+      <div id="finaleTag" style="font-size:26px; font-weight:600; color:#D1D5DB; margin-top:12px; letter-spacing:1.2px;">把复杂留给本地 AI，把专注还给课堂。</div>
+      <div id="finaleRepo" style="font-size:17px; color:#60A5FA; margin-top:20px; font-family:Consolas, monospace; letter-spacing:0.5px;">github.com/joey20120711-source/classroom-monitor-system</div>
+      <div id="finaleFoot" style="font-size:13px; color:#71717A; margin-top:22px;">v5.0.0 · 100% 本地离线推理 · Apple 风格界面 · 开源免费免安装</div>
+    </div>
+  </div>
+</div>
+
+<canvas id="fxCanvas" class="layer" width="1280" height="720"></canvas>
+<div id="captionTop"></div>
+<div id="captionBottom"></div>
+
+<script>
+(() => {
+  const W = 1280, H = 720;
+  const BPM = 103.36, BEAT = 60 / BPM, PHASE = 0.443;
+  const bgCtx = document.getElementById("bgCanvas").getContext("2d");
+  const fxCtx = document.getElementById("fxCanvas").getContext("2d");
+  const clsCtx = document.getElementById("classCanvas").getContext("2d");
+  const spkCtx = document.getElementById("sparkCanvas").getContext("2d");
+
+  const clamp = (v, a = 0, b = 1) => Math.max(a, Math.min(b, v));
+  const lerp = (a, b, t) => a + (b - a) * t;
+  const easeOutCubic = t => 1 - Math.pow(1 - clamp(t), 3);
+  const easeInOutCubic = t => t < 0.5 ? 4 * t * t * t : 1 - Math.pow(-2 * t + 2, 3) / 2;
+  const easeOutBack = t => {
+    const c1 = 1.70158, c3 = c1 + 1;
+    t = clamp(t);
+    return 1 + c3 * Math.pow(t - 1, 3) + c1 * Math.pow(t - 1, 2);
+  };
+  const seg = (t, a, b) => clamp((t - a) / (b - a));
+
+  function beatPulse(t) {
+    const p = ((t - PHASE) % BEAT + BEAT) % BEAT;
+    return Math.exp(-p * 9.5);
+  }
+
+  // Deterministic starfield
+  const STARS = Array.from({ length: 75 }, (_, i) => ({
+    x: (Math.sin(i * 127.1) * 0.5 + 0.5) * W,
+    y: (Math.cos(i * 311.7) * 0.5 + 0.5) * H,
+    r: 0.8 + (i % 3) * 0.7,
+    sp: 8 + (i % 5) * 6,
+    ph: i * 1.7,
+  }));
+
+  function drawGlowLine(ctx, pts, color, width, alpha = 1) {
+    if (pts.length < 2) return;
+    ctx.save();
+    ctx.globalCompositeOperation = "lighter";
+    ctx.lineCap = "round";
+    ctx.lineJoin = "round";
+    for (const [mult, a] of [[4.2, 0.14], [2.1, 0.32], [1.0, 0.92]]) {
+      ctx.strokeStyle = color;
+      ctx.globalAlpha = alpha * a;
+      ctx.lineWidth = width * mult;
+      ctx.beginPath();
+      ctx.moveTo(pts[0][0], pts[0][1]);
+      for (let i = 1; i < pts.length; i++) ctx.lineTo(pts[i][0], pts[i][1]);
+      ctx.stroke();
+    }
+    // White hot core
+    ctx.strokeStyle = "#FFFFFF";
+    ctx.globalAlpha = alpha * 0.75;
+    ctx.lineWidth = Math.max(1.2, width * 0.42);
+    ctx.beginPath();
+    ctx.moveTo(pts[0][0], pts[0][1]);
+    for (let i = 1; i < pts.length; i++) ctx.lineTo(pts[i][0], pts[i][1]);
+    ctx.stroke();
+    ctx.restore();
+  }
+
+  function drawCursor(ctx, x, y, scale = 1, alpha = 1) {
+    ctx.save();
+    ctx.translate(x, y);
+    ctx.scale(scale, scale);
+    ctx.globalAlpha = alpha;
+    ctx.shadowColor = "rgba(255,255,255,0.7)";
+    ctx.shadowBlur = 14;
+    ctx.beginPath();
+    ctx.moveTo(0, 0); ctx.lineTo(0, 34); ctx.lineTo(9, 26);
+    ctx.lineTo(15, 38); ctx.lineTo(20, 35); ctx.lineTo(14, 23);
+    ctx.lineTo(25, 22); ctx.closePath();
+    ctx.fillStyle = "rgba(18, 20, 30, 0.85)";
+    ctx.fill();
+    ctx.lineWidth = 2.6;
+    ctx.strokeStyle = "#FFFFFF";
+    ctx.stroke();
+    ctx.restore();
+  }
+
+  function drawClickRipple(ctx, x, y, p, color = "#0A84FF") {
+    if (p <= 0 || p >= 1) return;
+    ctx.save();
+    ctx.globalCompositeOperation = "lighter";
+    const r = 10 + easeOutCubic(p) * 64;
+    ctx.strokeStyle = color;
+    ctx.globalAlpha = (1 - p) * 0.9;
+    ctx.lineWidth = 4 * (1 - p) + 1;
+    ctx.beginPath(); ctx.arc(x, y, r, 0, Math.PI * 2); ctx.stroke();
+    ctx.strokeStyle = "#FFFFFF";
+    ctx.globalAlpha = (1 - p) * 0.65;
+    ctx.lineWidth = 1.8;
+    ctx.beginPath(); ctx.arc(x, y, r * 0.65, 0, Math.PI * 2); ctx.stroke();
+    ctx.restore();
+  }
+
+  function drawSparks(ctx, cx, cy, p, count, color, spread = 95) {
+    if (p <= 0 || p >= 1) return;
+    ctx.save();
+    ctx.globalCompositeOperation = "lighter";
+    for (let i = 0; i < count; i++) {
+      const ang = (i / count) * Math.PI * 2 + Math.sin(i * 9.3) * 0.4;
+      const dist = easeOutCubic(p) * spread * (0.45 + (i % 5) * 0.16);
+      const x = cx + Math.cos(ang) * dist;
+      const y = cy + Math.sin(ang) * dist;
+      ctx.fillStyle = i % 3 === 0 ? "#FFFFFF" : color;
+      ctx.globalAlpha = (1 - p) * 0.9;
+      ctx.beginPath(); ctx.arc(x, y, 2.2 * (1 - p) + 0.8, 0, Math.PI * 2); ctx.fill();
+    }
+    ctx.restore();
+  }
+
+  // Stylized classroom live canvas for Scene 4 & 5
+  const STUDENTS = [];
+  for (let r = 0; r < 3; r++) {
+    for (let c = 0; c < 5; c++) {
+      STUDENTS.push({
+        id: r * 5 + c + 1,
+        x: 105 + c * 148 + (r % 2) * 14,
+        y: 112 + r * 112,
+        scale: 0.78 + r * 0.14,
+        phase: (r * 5 + c) * 1.1,
+      });
+    }
+  }
+
+  function drawClassroomViewport(t, privMode, alertProgress) {
+    const w = 800, h = 440;
+    clsCtx.clearRect(0, 0, w, h);
+
+    if (privMode === "skel") {
+      clsCtx.fillStyle = "#0B0C10";
+      clsCtx.fillRect(0, 0, w, h);
+      clsCtx.strokeStyle = "rgba(255,255,255,0.04)";
+      clsCtx.lineWidth = 1;
+      for (let gx = 0; gx < w; gx += 40) { clsCtx.beginPath(); clsCtx.moveTo(gx, 0); clsCtx.lineTo(gx, h); clsCtx.stroke(); }
+      for (let gy = 0; gy < h; gy += 40) { clsCtx.beginPath(); clsCtx.moveTo(0, gy); clsCtx.lineTo(w, gy); clsCtx.stroke(); }
+    } else {
+      const g = clsCtx.createLinearGradient(0, 0, 0, h);
+      g.addColorStop(0, "#1A2236"); g.addColorStop(1, "#0C0F18");
+      clsCtx.fillStyle = g;
+      clsCtx.fillRect(0, 0, w, h);
+      // Subtle classroom desk rows
+      for (let r = 0; r < 3; r++) {
+        clsCtx.fillStyle = "rgba(255,255,255,0.035)";
+        clsCtx.fillRect(28, 146 + r * 112, w - 56, 16);
+      }
+    }
+
+    for (const st of STUDENTS) {
+      const isTarget = st.id === 8 && alertProgress > 0;
+      const sway = Math.sin(t * 1.8 + st.phase) * 3;
+      const headDrop = isTarget ? easeOutCubic(alertProgress) * 20 : 0;
+      const cx = st.x + sway;
+      const cy = st.y + headDrop;
+      const s = st.scale;
+      const col = isTarget ? "#FF453A" : "#30D158";
+
+      // Body & head silhouette (hidden in skeleton_only mode)
+      if (privMode !== "skel") {
+        clsCtx.fillStyle = isTarget ? "rgba(255,95,86,0.22)" : "rgba(180,200,235,0.16)";
+        clsCtx.beginPath();
+        clsCtx.ellipse(cx, cy + 36 * s, 32 * s, 20 * s, 0, Math.PI, Math.PI * 2);
+        clsCtx.fill();
+        clsCtx.beginPath();
+        clsCtx.arc(cx, cy, 16 * s, 0, Math.PI * 2);
+        clsCtx.fill();
+        if (privMode === "blur") {
+          // Visual Gaussian-blur frosted badge over face
+          clsCtx.save();
+          const rg = clsCtx.createRadialGradient(cx, cy, 2, cx, cy, 22 * s);
+          rg.addColorStop(0, "rgba(220,235,255,0.72)");
+          rg.addColorStop(0.65, "rgba(140,170,210,0.45)");
+          rg.addColorStop(1, "rgba(140,170,210,0)");
+          clsCtx.fillStyle = rg;
+          clsCtx.beginPath(); clsCtx.arc(cx, cy, 22 * s, 0, Math.PI * 2); clsCtx.fill();
+          clsCtx.restore();
+        }
+      }
+
+      // Glowing COCO-17 upper-body skeleton
+      const shL = [cx - 24 * s, cy + 28 * s], shR = [cx + 24 * s, cy + 28 * s];
+      const elL = [cx - 30 * s, cy + 48 * s], elR = [cx + 30 * s, cy + 48 * s];
+      const wrL = [cx - 12 * s, cy + 44 * s + Math.sin(t * 3 + st.phase) * 3];
+      const wrR = [cx + 12 * s, cy + 44 * s - Math.cos(t * 3 + st.phase) * 3];
+      clsCtx.strokeStyle = isTarget ? "#FF453A" : (privMode === "skel" ? "#38BDF8" : "rgba(56,189,248,0.8)");
+      clsCtx.lineWidth = privMode === "skel" ? 2.6 : 1.9;
+      clsCtx.beginPath();
+      clsCtx.moveTo(cx, cy); clsCtx.lineTo((shL[0]+shR[0])/2, shL[1]);
+      clsCtx.moveTo(shL[0], shL[1]); clsCtx.lineTo(shR[0], shR[1]);
+      clsCtx.moveTo(shL[0], shL[1]); clsCtx.lineTo(elL[0], elL[1]); clsCtx.lineTo(wrL[0], wrL[1]);
+      clsCtx.moveTo(shR[0], shR[1]); clsCtx.lineTo(elR[0], elR[1]); clsCtx.lineTo(wrR[0], wrR[1]);
+      clsCtx.stroke();
+      for (const pt of [[cx, cy], shL, shR, elL, elR, wrL, wrR]) {
+        clsCtx.fillStyle = "#FFFFFF";
+        clsCtx.beginPath(); clsCtx.arc(pt[0], pt[1], 2.5, 0, Math.PI * 2); clsCtx.fill();
+      }
+
+      // Rounded AI bounding box
+      const bw = 64 * s, bh = 66 * s;
+      const bx = cx - bw / 2, by = cy - 22 * s;
+      clsCtx.strokeStyle = col;
+      clsCtx.lineWidth = isTarget ? 3 : 1.8;
+      clsCtx.beginPath();
+      clsCtx.roundRect(bx, by, bw, bh, 9);
+      clsCtx.stroke();
+
+      // Alert radar pulse on seat #14
+      if (isTarget) {
+        const rp = (t * 2.2) % 1;
+        clsCtx.strokeStyle = `rgba(255, 69, 58, ${(1 - rp) * 0.85})`;
+        clsCtx.lineWidth = 3;
+        clsCtx.beginPath();
+        clsCtx.arc(cx, cy + 8, 22 + rp * 54, 0, Math.PI * 2);
+        clsCtx.stroke();
+      }
+
+      // Pill tag above key seats
+      if (isTarget || st.id === 7 || st.id === 11 || st.id === 3) {
+        const tag = isTarget ? "⚠ 深度低头 (2.6s)" : (st.id === 7 ? "低头书写(正常)" : "专注正常");
+        clsCtx.font = "bold 11px 'Microsoft YaHei UI'";
+        const tw = clsCtx.measureText(tag).width + 14;
+        clsCtx.fillStyle = isTarget ? "rgba(255, 69, 58, 0.92)" : "rgba(18, 20, 28, 0.82)";
+        clsCtx.beginPath(); clsCtx.roundRect(bx, by - 22, tw, 19, 6); clsCtx.fill();
+        clsCtx.fillStyle = isTarget ? "#FFFFFF" : "#30D158";
+        clsCtx.fillText(tag, bx + 7, by - 9);
+      }
+    }
+
+    // Top-left Apple translucent HUD pill
+    const privText = privMode === "blur" ? "人脸模糊" : (privMode === "skel" ? "仅骨架隐私模式" : "标准视图");
+    clsCtx.fillStyle = "rgba(16, 18, 26, 0.82)";
+    clsCtx.beginPath(); clsCtx.roundRect(14, 14, 290, 28, 9); clsCtx.fill();
+    clsCtx.fillStyle = "#F5F5F7";
+    clsCtx.font = "bold 12px 'Microsoft YaHei UI'";
+    clsCtx.fillText(`考试模式 · YOLO11-Pose · ${privText}`, 24, 32);
+  }
+
+  function drawSparkline(t, alertProgress) {
+    const w = 220, h = 36;
+    spkCtx.clearRect(0, 0, w, h);
+    spkCtx.strokeStyle = "rgba(255,255,255,0.08)";
+    spkCtx.beginPath(); spkCtx.moveTo(0, h * 0.5); spkCtx.lineTo(w, h * 0.5); spkCtx.stroke();
+    spkCtx.beginPath();
+    for (let i = 0; i <= 36; i++) {
+      const x = (i / 36) * w;
+      let val = 95 + Math.sin(i * 0.45 + t * 2) * 3;
+      if (alertProgress > 0 && i > 24) {
+        val -= alertProgress * 12 * Math.sin(((i - 24) / 12) * Math.PI);
+      }
+      const y = h - 4 - ((val - 60) / 45) * (h - 8);
+      if (i === 0) spkCtx.moveTo(x, y); else spkCtx.lineTo(x, y);
+    }
+    spkCtx.strokeStyle = alertProgress > 0.3 ? "#FF9F0A" : "#30D158";
+    spkCtx.lineWidth = 2.4;
+    spkCtx.stroke();
+  }
+
+  function setActiveSeg(id, attr, val) {
+    document.querySelectorAll(`#${id} span`).forEach(el => {
+      el.classList.toggle("active", el.getAttribute(attr) === val);
+    });
+  }
+
+  // ==================== MASTER FRAME RENDERER (t in 0..56s) ====================
+  window.renderFrame = function (t) {
+    const pulse = beatPulse(t);
+
+    // 1. Background Canvas: Obsidian-Violet Cosmic Nebula + Beat Glows
+    bgCtx.clearRect(0, 0, W, H);
+    const bgGrad = bgCtx.createRadialGradient(W * 0.5, H * 0.45, 60, W * 0.5, H * 0.5, 860);
+    bgGrad.addColorStop(0, "#151228");
+    bgGrad.addColorStop(0.55, "#0B0A17");
+    bgGrad.addColorStop(1, "#05050A");
+    bgCtx.fillStyle = bgGrad;
+    bgCtx.fillRect(0, 0, W, H);
+
+    // Ambient volumetric light pools reacting to the beat
+    const glowPools = [
+      [W * 0.18 + Math.sin(t * 0.6) * 40, H * 0.22, 340, t < 7.41 ? "rgba(255,69,58," : "rgba(10,132,255,", 0.14 + pulse * 0.08],
+      [W * 0.82 + Math.cos(t * 0.5) * 40, H * 0.78, 380, t >= 32.95 && t < 39.92 ? "rgba(48,209,88," : "rgba(139,92,246,", 0.15 + pulse * 0.08],
+    ];
+    for (const [gx, gy, gr, col, a] of glowPools) {
+      const rg = bgCtx.createRadialGradient(gx, gy, 10, gx, gy, gr);
+      rg.addColorStop(0, `${col}${a.toFixed(3)})`);
+      rg.addColorStop(1, `${col}0)`);
+      bgCtx.fillStyle = rg;
+      bgCtx.fillRect(0, 0, W, H);
+    }
+
+    // Subtle floating star dust
+    bgCtx.fillStyle = "rgba(255,255,255,0.28)";
+    for (const s of STARS) {
+      const sx = (s.x - t * s.sp % W + W) % W;
+      const a = 0.15 + 0.25 * Math.sin(t * 2.5 + s.ph);
+      bgCtx.globalAlpha = a;
+      bgCtx.beginPath(); bgCtx.arc(sx, s.y, s.r, 0, Math.PI * 2); bgCtx.fill();
+    }
+    bgCtx.globalAlpha = 1;
+
+    fxCtx.clearRect(0, 0, W, H);
+
+    // Hide all scenes initially
+    const sIds = ["scene1", "scene2", "scene3", "scene45", "scene6", "scene7", "scene8"];
+    for (const id of sIds) document.getElementById(id).style.opacity = 0;
+
+    let capTop = "", capBot = "";
+
+    // =========================================================================
+    // SCENE 1 (0.00 – 7.41s): CHAOS HOOK + TANGLED LASER THREADS AROUND CURSOR
+    // =========================================================================
+    if (t < 7.41) {
+      const el = document.getElementById("scene1");
+      const fadeOut = 1 - seg(t, 6.95, 7.41);
+      el.style.opacity = fadeOut;
+
+      // Dynamic camera whip between the 3 messy windows on bars
+      let camX = 0, camY = 0, camS = 1.0, rotY = 0, rotX = 0;
+      if (t < 2.76) {
+        const p = easeOutCubic(seg(t, 0, 1.2));
+        camS = lerp(1.18, 1.02, p); rotY = Math.sin(t * 1.4) * 5;
+      } else if (t < 5.09) {
+        const p = easeInOutCubic(seg(t, 2.76, 3.35));
+        camX = lerp(0, 210, p); camY = lerp(0, -45, p); camS = lerp(1.02, 1.32, p); rotY = lerp(4, -12, p);
+      } else {
+        const p = easeInOutCubic(seg(t, 5.09, 5.7));
+        camX = lerp(210, 0, p); camY = lerp(-45, 0, p); camS = lerp(1.32, 0.96, p); rotY = lerp(-12, 2, p);
+      }
+      el.style.transform = `translate3d(${camX}px, ${camY}px, 0) scale(${camS}) rotateY(${rotY}deg) rotateX(${rotX}deg)`;
+
+      // Slight chaotic float on windows
+      document.getElementById("cWin1").style.transform = `rotateY(14deg) rotateX(5deg) translateY(${Math.sin(t * 2.5) * 8}px)`;
+      document.getElementById("cWin2").style.transform = `rotateY(-4deg) rotateX(6deg) translateY(${Math.cos(t * 2.8) * 10}px)`;
+      document.getElementById("cWin3").style.transform = `rotateY(-15deg) rotateX(4deg) translateY(${Math.sin(t * 2.2 + 1) * 8}px)`;
+
+      // Tangled glowing white / red / amber laser threads whipping around center cursor!
+      const cx = W * 0.5 + Math.sin(t * 2.8) * 28;
+      const cy = H * 0.5 + Math.cos(t * 2.3) * 18;
+      const threads = [
+        ["#FF453A", 0, 180, 520],
+        ["#FF9F0A", 1.2, 210, 560],
+        ["#A855F7", 2.4, 190, 540],
+        ["#FFFFFF", 3.8, 160, 580],
+      ];
+      for (const [col, ph, ampY, spanX] of threads) {
+        const pts = [];
+        for (let i = 0; i <= 110; i++) {
+          const u = i / 110;
+          const x = lerp(cx - spanX, cx + spanX, u);
+          const env = Math.exp(-Math.pow((u - 0.5) * 5.2, 2));
+          const coil = Math.sin(u * 28 + t * 10 + ph) * (24 + env * 58);
+          const y = cy + (u - 0.5) * ampY * Math.sin(t * 1.4 + ph) + coil;
+          pts.push([x, y]);
+        }
+        drawGlowLine(fxCtx, pts, col, 3.0, fadeOut);
+      }
+      // Large wrapped cursor in center (signature reference opening!)
+      drawCursor(fxCtx, cx - 18, cy - 26, 2.3 + pulse * 0.14, fadeOut);
+
+      if (t < 4.55) capTop = "一间教室，五十名学生。";
+      else capBot = "靠肉眼和旧工具，根本盯不过来。";
+    }
+
+    // =========================================================================
+    // SCENE 2 (7.41 – 12.05s): CLEAN COMMAND REVEAL + TYPEWRITER + CLICK BURST
+    // =========================================================================
+    else if (t < 12.05) {
+      const el = document.getElementById("scene2");
+      const lt = t - 7.41;
+      const enter = easeOutCubic(seg(lt, 0, 0.75));
+      const exit = 1 - seg(lt, 4.15, 4.64);
+      el.style.opacity = enter * exit;
+      const card = document.getElementById("cmdCard");
+      const ry = lerp(-18, -5, easeOutCubic(seg(lt, 0, 2.2)));
+      const rx = lerp(10, 3, enter);
+      const sc = lerp(0.86, 1.04, easeOutCubic(seg(lt, 0, 3.8)));
+      card.style.transform = `translate(-50%, -44%) perspective(1200px) rotateY(${ry}deg) rotateX(${rx}deg) scale(${sc})`;
+
+      // Typewriter text
+      const fullTxt = "rtsp://classroom-01 · 考试模式 · YOLO11-Pose";
+      const chars = Math.floor(seg(lt, 0.55, 3.25) * fullTxt.length);
+      document.getElementById("typedCmd").textContent = fullTxt.slice(0, chars);
+
+      // Cursor glides to "▶ 开始监测" and clicks at lt = 3.55s
+      const curP = easeInOutCubic(seg(lt, 2.8, 3.55));
+      const curX = lerp(420, 966, curP);
+      const curY = lerp(520, 424, curP);
+      drawCursor(fxCtx, curX, curY, 1.3, enter * exit);
+
+      if (lt >= 3.55) {
+        const rp = seg(lt, 3.55, 4.35);
+        drawClickRipple(fxCtx, 966, 424, rp, "#0A84FF");
+        drawSparks(fxCtx, 966, 424, rp, 22, "#38BDF8", 130);
+        // Comet launch into Scene 3!
+        const cometP = easeInOutCubic(seg(lt, 3.7, 4.64));
+        if (cometP > 0) {
+          for (const [col, dy] of [["#0A84FF", -35], ["#A855F7", 0], ["#30D158", 35]]) {
+            const pts = [];
+            for (let k = 0; k < 14; k++) {
+              const u = clamp(cometP - k * 0.025);
+              pts.push([lerp(966, -120, u), lerp(424, 320 + dy * 4, u) + Math.sin(u * 8) * dy]);
+            }
+            drawGlowLine(fxCtx, pts, col, 4.5, 1);
+          }
+        }
+      }
+      capTop = "现在，交给本地 AI 视觉中枢。";
+    }
+
+    // =========================================================================
+    // SCENE 3 (12.05 – 19.02s): 3 FLOATING AI ENGINE PILLARS (COMET BURST)
+    // =========================================================================
+    else if (t < 19.02) {
+      const el = document.getElementById("scene3");
+      const lt = t - 12.05;
+      const enter = easeOutCubic(seg(lt, 0, 0.55));
+      const exit = 1 - seg(lt, 6.45, 6.97);
+      el.style.opacity = enter * exit;
+
+      // Focus pulls smoothly across pillar 1 -> pillar 2 -> pillar 3 on every bar!
+      const focusIdx = lt < 2.32 ? 0 : (lt < 4.64 ? 1 : 2);
+      const ids = ["pil1", "pil2", "pil3"];
+      ids.forEach((id, i) => {
+        const c = document.getElementById(id);
+        const isFocus = i === focusIdx;
+        const z = isFocus ? 60 : -70;
+        const sc = isFocus ? 1.07 + pulse * 0.015 : 0.91;
+        const blur = isFocus ? 0 : 2.5;
+        const ry = (i - focusIdx) * -14;
+        const dy = Math.sin(t * 2.2 + i * 2) * 6;
+        c.style.transform = `translate3d(0, ${dy}px, ${z}px) rotateY(${ry}deg) scale(${sc})`;
+        c.style.filter = `blur(${blur}px) brightness(${isFocus ? 1.08 : 0.62})`;
+      });
+
+      // Sweeping comet ribbon weaving behind/across the 3 pillars
+      const ribPts = [];
+      for (let i = 0; i <= 30; i++) {
+        const u = i / 30;
+        const x = lerp(-40, W + 40, u);
+        const y = 390 + Math.sin(u * 6 + t * 2.6) * 115;
+        ribPts.push([x, y]);
+      }
+      const ribCol = focusIdx === 0 ? "#0A84FF" : (focusIdx === 1 ? "#A855F7" : "#30D158");
+      drawGlowLine(bgCtx, ribPts, ribCol, 3.6, enter * exit * 0.85);
+
+      capTop = "三大引擎协同，全本地离线运行。";
+    }
+
+    // =========================================================================
+    // SCENE 4 & 5 (19.02 – 32.95s): APPLE MACOS HERO + PRIVACY + ANOMALY LASER
+    // =========================================================================
+    else if (t < 32.95) {
+      const el = document.getElementById("scene45");
+      const lt = t - 19.02;
+      const enter = easeOutCubic(seg(lt, 0, 0.7));
+      const exit = 1 - seg(lt, 13.4, 13.93);
+      el.style.opacity = enter * exit;
+
+      // Privacy mode live switch during Scene 4!
+      let privMode = "off";
+      if (t >= 21.55 && t < 23.85) privMode = "blur";
+      else if (t >= 23.85 && t < 26.20) privMode = "skel";
+      else if (t >= 26.20) privMode = "blur"; // Keep privacy blur ON during anomaly evidence!
+      setActiveSeg("macPrivSeg", "data-p", privMode);
+
+      // Anomaly triggers in Scene 5 (t >= 26.20s)
+      const alertP = seg(t, 26.35, 27.60);
+      const macStatus = document.getElementById("macStatus");
+      if (alertP > 0.35) {
+        macStatus.textContent = "● 检测到异常";
+        macStatus.className = "status-pill alert";
+        document.getElementById("kpiAlertNum").textContent = "1";
+        document.getElementById("kpiFocusNum").textContent = "89%";
+        document.getElementById("kpiFocusNum").style.color = "#FF9F0A";
+      } else {
+        macStatus.textContent = "● 监测中";
+        macStatus.className = "status-pill";
+        document.getElementById("kpiAlertNum").textContent = "0";
+        document.getElementById("kpiFocusNum").textContent = "96%";
+        document.getElementById("kpiFocusNum").style.color = "#30D158";
+      }
+
+      // Live crop popup & event feed slide-in at t = 28.4s
+      const evPop = easeOutBack(seg(t, 28.35, 29.05));
+      const cropEl = document.getElementById("cropPopup");
+      cropEl.style.opacity = clamp(evPop);
+      cropEl.style.transform = `scale(${lerp(0.8, 1.0, clamp(evPop))})`;
+      const liveEv = document.getElementById("liveAlertItem");
+      liveEv.style.opacity = clamp(seg(t, 28.4, 28.9));
+      liveEv.style.transform = `translateY(${lerp(14, 0, easeOutCubic(seg(t, 28.4, 28.9)))}px)`;
+
+      drawClassroomViewport(t, privMode, alertP);
+      drawSparkline(t, alertP);
+
+      // Smooth cinematic 3D camera choreography across the Apple UI
+      let tx = 0, ty = -10, sc = 0.96, rx = 5, ry = -8;
+      if (t < 21.34) {
+        const p = easeOutCubic(seg(t, 19.02, 21.34));
+        ry = lerp(-18, -6, p); rx = lerp(12, 4, p); sc = lerp(0.88, 0.98, p);
+      } else if (t < 25.98) {
+        // Slight zoom toward privacy toggle + viewport
+        const p = easeInOutCubic(seg(t, 21.34, 22.4));
+        tx = lerp(0, -45, p); ty = lerp(-10, -20, p); sc = lerp(0.98, 1.08, p); ry = lerp(-6, 7, p);
+      } else if (t < 29.50) {
+        // Dramatic zoom into Seat #14 red anomaly + crop popup
+        const p = easeInOutCubic(seg(t, 25.98, 27.1));
+        tx = lerp(-45, 70, p); ty = lerp(-20, -55, p); sc = lerp(1.08, 1.24, p); ry = lerp(7, -9, p); rx = 3;
+      } else {
+        // Pull back to reveal full system reacting in harmony
+        const p = easeInOutCubic(seg(t, 29.50, 31.2));
+        tx = lerp(70, 0, p); ty = lerp(-55, -14, p); sc = lerp(1.24, 0.97, p); ry = lerp(-9, 4, p);
+      }
+      document.getElementById("macApp").style.transform =
+        `translate3d(${tx}px, ${ty}px, 0) scale(${sc}) rotateY(${ry}deg) rotateX(${rx}deg)`;
+
+      // Cursor clicks Privacy "人脸模糊" at 21.55s and "仅骨架" at 23.85s
+      if (t >= 20.6 && t < 25.6) {
+        const c1 = easeInOutCubic(seg(t, 20.6, 21.55));
+        const c2 = easeInOutCubic(seg(t, 23.0, 23.85));
+        const cx = t < 23.0 ? lerp(740, 1022, c1) : lerp(1022, 1110, c2);
+        const cy = t < 23.0 ? lerp(360, 178, c1) : 178;
+        drawCursor(fxCtx, cx, cy, 1.2, 1);
+        drawClickRipple(fxCtx, 1022, 178, seg(t, 21.55, 22.35), "#0A84FF");
+        drawClickRipple(fxCtx, 1110, 178, seg(t, 23.85, 24.65), "#30D158");
+      }
+
+      // Scene 5 iconic glowing laser beam arcing from Seat #08 (center) -> Event Log!
+      if (t >= 27.9 && t < 30.8) {
+        const lp = easeInOutCubic(seg(t, 27.9, 28.85));
+        const fade = 1 - seg(t, 29.6, 30.8);
+        const pts = [];
+        for (let i = 0; i <= 36; i++) {
+          const u = (i / 36) * lp;
+          const x = lerp(495, 1030, u);
+          const y = lerp(310, 448, u) - Math.sin(u * Math.PI) * 125;
+          pts.push([x, y]);
+        }
+        drawGlowLine(fxCtx, pts, "#FF453A", 4.2, fade);
+        if (lp > 0.92) drawSparks(fxCtx, 1030, 448, seg(t, 28.75, 29.6), 24, "#FF9F0A", 110);
+      }
+
+      capBot = t < 25.98
+        ? "苹果级交互，课堂状态一眼看清。"
+        : "异常毫秒级捕捉，自动留证防误报。";
+    }
+
+    // =========================================================================
+    // SCENE 6 (32.95 – 39.92s): WEBSOCKET BIDIRECTIONAL DESKTOP <-> IPHONE PWA
+    // =========================================================================
+    else if (t < 39.92) {
+      const el = document.getElementById("scene6");
+      const lt = t - 32.95;
+      const enter = easeOutCubic(seg(lt, 0, 0.65));
+      const exit = 1 - seg(lt, 6.45, 6.97);
+      el.style.opacity = enter * exit;
+
+      document.getElementById("s6Desk").style.transform =
+        `rotateY(16deg) rotateX(4deg) translateY(${Math.sin(t * 1.8) * 6}px)`;
+      document.getElementById("s6Phone").style.transform =
+        `rotateY(-15deg) rotateX(4deg) translateY(${Math.cos(t * 1.8) * 6}px)`;
+
+      // State flips synced to remote clicks!
+      const isPaused = lt >= 2.55 && lt < 4.85;
+      const isClass = lt >= 4.85;
+      const pb = document.getElementById("phonePauseBtn");
+      const db = document.getElementById("s6DeskBadge");
+      const dm = document.getElementById("s6DeskMode");
+      const dc = document.getElementById("s6DeskCmd");
+      pb.textContent = isPaused ? "▶ 继续监测" : "⏸ 暂停监测";
+      pb.className = isPaused ? "ios-btn orange" : "ios-btn";
+      setActiveSeg("phoneModeSeg", "data-m", isClass ? "class" : "exam");
+
+      if (isPaused) {
+        db.textContent = "● 已暂停（远程）"; db.className = "status-pill paused";
+        dc.textContent = "收到指令：pause（来自手机 PWA）";
+      } else if (isClass) {
+        db.textContent = "● 监测中"; db.className = "status-pill";
+        dm.textContent = "上课模式（宽松）"; dm.style.color = "#30D158";
+        dc.textContent = "收到指令：set_mode → class";
+      } else {
+        db.textContent = "● 监测中"; db.className = "status-pill";
+        dm.textContent = "考试模式（严格）"; dm.style.color = "#0A84FF";
+        dc.textContent = "实时双向心跳正常";
+      }
+
+      // Bidirectional WebSocket glowing bridge between Desktop & iPhone
+      const bridgePts = [];
+      for (let i = 0; i <= 28; i++) {
+        const u = i / 28;
+        bridgePts.push([lerp(618, 845, u), 335 + Math.sin(u * Math.PI * 2 + t * 5) * 14]);
+      }
+      drawGlowLine(fxCtx, bridgePts, isPaused ? "#FF9F0A" : "#30D158", 3.2, enter * exit * 0.8);
+
+      // Energy packet shooting Desktop -> Phone (initial alert) & Phone -> Desktop (commands!)
+      for (const [startT, dir, col] of [[0.4, 1, "#FF453A"], [2.45, -1, "#FF9F0A"], [4.75, -1, "#30D158"]]) {
+        const pp = seg(lt, startT, startT + 0.65);
+        if (pp > 0 && pp < 1) {
+          const px = dir > 0 ? lerp(618, 845, pp) : lerp(845, 618, pp);
+          const py = 335 + Math.sin(pp * Math.PI * 2 + t * 5) * 14;
+          drawSparks(fxCtx, px, py, 0.25, 10, col, 32);
+        }
+      }
+
+      // Cursor taps Phone Pause at lt=2.35s, then Mode "上课" at lt=4.65s
+      const c1 = easeInOutCubic(seg(lt, 1.5, 2.35));
+      const c2 = easeInOutCubic(seg(lt, 3.8, 4.65));
+      const cx = lt < 3.8 ? lerp(760, 992, c1) : lerp(992, 996, c2);
+      const cy = lt < 3.8 ? lerp(460, 322, c1) : lerp(322, 276, c2);
+      drawCursor(fxCtx, cx, cy, 1.2, enter * exit);
+      drawClickRipple(fxCtx, 992, 322, seg(lt, 2.35, 3.15), "#FF9F0A");
+      drawClickRipple(fxCtx, 996, 276, seg(lt, 4.65, 5.45), "#30D158");
+
+      capBot = "WebSocket 双向直连，手机随时掌控。";
+    }
+
+    // =========================================================================
+    // SCENE 7 (39.92 – 46.88s): AUTOMATED REPORTS -> GITHUB OPEN SOURCE RELEASE
+    // =========================================================================
+    else if (t < 46.88) {
+      const el = document.getElementById("scene7");
+      const lt = t - 39.92;
+      const enter = easeOutCubic(seg(lt, 0, 0.55));
+      const exit = 1 - seg(lt, 6.45, 6.96);
+      el.style.opacity = enter * exit;
+
+      const repG = document.getElementById("repGroup");
+      const ghC = document.getElementById("ghCard");
+
+      if (lt < 3.45) {
+        // Part A: 3 Fanned Automated Report Cards + glowing green progress sweep
+        const fadeA = 1 - seg(lt, 2.95, 3.45);
+        repG.style.opacity = fadeA;
+        ghC.style.opacity = 0;
+        const p1 = easeOutBack(seg(lt, 0.05, 0.85));
+        const p2 = easeOutBack(seg(lt, 0.25, 1.05));
+        const p3 = easeOutBack(seg(lt, 0.45, 1.25));
+        document.getElementById("rep1").style.transform = `translateY(${lerp(90, 0, p1)}px) rotateY(14deg) rotateZ(-3deg)`;
+        document.getElementById("rep2").style.transform = `translateY(${lerp(110, 0, p2)}px) scale(1.06)`;
+        document.getElementById("rep3").style.transform = `translateY(${lerp(90, 0, p3)}px) rotateY(-14deg) rotateZ(3deg)`;
+
+        // Green energy beam sweeping underneath
+        const sweep = easeOutCubic(seg(lt, 0.2, 1.8));
+        drawGlowLine(fxCtx, [[100, 575], [lerp(100, 1180, sweep), 575]], "#30D158", 4.0, fadeA);
+        capBot = "课后自动出报表，出勤专注一目了然。";
+      } else {
+        // Part B: GitHub Open Source Repo + Download Click!
+        repG.style.opacity = 0;
+        const pB = easeOutCubic(seg(lt, 3.45, 4.15));
+        ghC.style.opacity = pB;
+        ghC.style.transform = `rotateY(${lerp(-16, -5, pB)}deg) rotateX(${lerp(8, 3, pB)}deg) scale(${lerp(0.92, 1.0, pB)})`;
+
+        // Signature purple/blue GitHub sweep ribbon
+        const ribP = easeInOutCubic(seg(lt, 3.55, 5.2));
+        const rPts = [];
+        for (let i = 0; i <= 24; i++) {
+          const u = (i / 24) * ribP;
+          rPts.push([lerp(40, 1020, u), lerp(480, 125, u) + Math.sin(u * 6) * 45]);
+        }
+        drawGlowLine(fxCtx, rPts, "#A855F7", 3.6, pB * exit);
+
+        // Cursor clicks green Download button at lt = 5.35s
+        const cP = easeInOutCubic(seg(lt, 4.5, 5.35));
+        const cx = lerp(650, 995, cP), cy = lerp(420, 116, cP);
+        drawCursor(fxCtx, cx, cy, 1.2, pB * exit);
+        if (lt >= 5.35) {
+          const rp = seg(lt, 5.35, 6.25);
+          drawClickRipple(fxCtx, 995, 116, rp, "#30D158");
+          drawSparks(fxCtx, 995, 116, rp, 26, "#30D158", 120);
+        }
+        capBot = "开源免费，免安装双击即用。";
+      }
+    }
+
+    // =========================================================================
+    // SCENE 8 (46.88 – 56.00s): SWIRLING ORBITAL RINGS -> APP LOGO FINALE
+    // =========================================================================
+    else {
+      const el = document.getElementById("scene8");
+      const lt = t - 46.88;
+
+      // Phase 1 (0..2.4s): Hypnotic 3D swirling orbital light rings converging inward!
+      const swirlFade = 1 - seg(lt, 2.35, 3.15);
+      if (swirlFade > 0) {
+        const shrink = lerp(1.0, 0.14, easeInOutCubic(seg(lt, 0.6, 2.55)));
+        const colors = ["#0A84FF", "#30D158", "#A855F7", "#FFFFFF", "#38BDF8"];
+        for (let r = 0; r < 10; r++) {
+          const pts = [];
+          const radX = (130 + r * 52) * shrink;
+          const radY = (56 + r * 23) * shrink;
+          const rot = lt * (2.6 + (r % 3) * 0.9) * (r % 2 === 0 ? 1 : -1);
+          for (let i = 0; i <= 48; i++) {
+            const ang = (i / 48) * Math.PI * 1.65 + rot + r;
+            pts.push([W * 0.5 + Math.cos(ang) * radX, H * 0.44 + Math.sin(ang) * radY]);
+          }
+          drawGlowLine(bgCtx, pts, colors[r % colors.length], 2.4, swirlFade);
+        }
+      }
+
+      // Phase 2 (2.2s..9.12s): Horizontal luminous fiber-optic ribbons + Glowing App Icon Lockup!
+      const lockP = easeOutBack(seg(lt, 2.25, 3.35));
+      const textP = easeOutCubic(seg(lt, 2.95, 3.85));
+      const fadeEnd = 1 - seg(lt, 8.2, 9.12);
+
+      if (lt >= 2.2) {
+        const fibAlpha = clamp(seg(lt, 2.2, 3.2)) * fadeEnd * 0.72;
+        for (let k = -4; k <= 4; k++) {
+          const pts = [];
+          for (let i = 0; i <= 40; i++) {
+            const u = i / 40;
+            const x = u * W;
+            const dCenter = Math.abs(u - 0.5) * 2;
+            const spread = Math.pow(dCenter, 1.35) * k * 42;
+            const wave = Math.sin(u * 10 - lt * 2.8 + k * 0.7) * (8 + dCenter * 14);
+            pts.push([x, H * 0.37 + spread + wave]);
+          }
+          drawGlowLine(bgCtx, pts, k % 2 === 0 ? "#0A84FF" : (k > 0 ? "#A855F7" : "#30D158"), 1.5, fibAlpha);
+        }
+        if (lt < 3.4) {
+          drawSparks(fxCtx, W * 0.5, H * 0.37, seg(lt, 2.25, 3.3), 38, "#38BDF8", 220);
+        }
+      }
+
+      el.style.opacity = clamp(seg(lt, 2.2, 2.8)) * fadeEnd;
+      document.getElementById("finaleIcon").style.transform = `scale(${lerp(0.25, 1.0 + pulse * 0.03, clamp(lockP))})`;
+      document.getElementById("finaleTitle").style.opacity = textP;
+      document.getElementById("finaleTitle").style.transform = `translateY(${lerp(24, 0, textP)}px)`;
+      document.getElementById("finaleTag").style.opacity = easeOutCubic(seg(lt, 3.25, 4.1));
+      document.getElementById("finaleRepo").style.opacity = easeOutCubic(seg(lt, 3.65, 4.5));
+      document.getElementById("finaleFoot").style.opacity = easeOutCubic(seg(lt, 4.0, 4.8));
+    }
+
+    document.getElementById("captionTop").textContent = capTop;
+    document.getElementById("captionBottom").textContent = capBot;
+  };
+
+  // Interactive preview loop when opened manually in a normal browser
+  const isHeadless = location.search.includes("headless=1");
+  if (!isHeadless) {
+    let start = performance.now();
+    function tick(now) {
+      if (window.__HEADLESS_RENDER__) return;
+      const t = ((now - start) / 1000) % 56.0;
+      window.renderFrame(t);
+      requestAnimationFrame(tick);
+    }
+    requestAnimationFrame(tick);
+  }
+})();
+</script>
+</body>
+</html>
